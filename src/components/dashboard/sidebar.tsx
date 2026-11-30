@@ -12,7 +12,6 @@ const navItems: Array<{ href: string; label: string; icon: string; enConstruccio
   { href: "/mantenimiento", label: "Mantenimiento", icon: "maintenance" },
   { href: "/comunicados", label: "Comunicados", icon: "announcements" },
   { href: "/visitantes", label: "Visitantes (QR)", icon: "qr", enConstruccion: true },
-  { href: "/finanzas", label: "Finanzas", icon: "finanzas" },
   { href: "/reservas", label: "Reservas", icon: "reservas" },
   { href: "/decisiones", label: "Decisiones", icon: "votaciones" },
   { href: "/conserje", label: "Conserje", icon: "conserje" },

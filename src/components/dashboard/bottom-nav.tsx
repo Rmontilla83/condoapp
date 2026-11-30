@@ -49,7 +49,7 @@ const moreItemsBase = [
   { href: "/servicios", label: "Servicios", adminOnly: false },
   { href: "/documentos", label: "Documentos", adminOnly: false },
   { href: "/comunicados", label: "Comunicados", adminOnly: false },
-  { href: "/finanzas", label: "Finanzas", adminOnly: false },
+  { href: "/finanzas", label: "Finanzas", adminOnly: true },
   { href: "/reservas", label: "Reservas", adminOnly: false },
   { href: "/decisiones", label: "Decisiones", adminOnly: false },
   { href: "/mi-unidad", label: "Mi unidad", adminOnly: false },

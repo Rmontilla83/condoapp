@@ -25,7 +25,6 @@ const SECCIONES: { titulo: string; items: { href: string; texto: string; enConst
     titulo: "Más",
     items: [
       { href: "/conserje", texto: "Hablar con Atri" },
-      { href: "/finanzas", texto: "Finanzas del condominio" },
       { href: "/documentos", texto: "Documentos" },
       { href: "/decisiones", texto: "Decisiones y consultas" },
       { href: "/servicios", texto: "Técnicos y servicios" },

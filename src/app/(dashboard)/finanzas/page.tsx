@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { todayInTimeZone } from "@/lib/utils";
 import { resumenFondo } from "@/lib/contabilidad/fondo-reserva";
 import { puede } from "@/lib/permissions";
@@ -71,6 +72,9 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
   const isAdmin =
     getEffectiveRole(profile) === "admin" ||
     getEffectiveRole(profile) === "super_admin";
+
+  // Por ahora la vista de finanzas es solo para la administración.
+  if (!isAdmin) redirect("/dashboard");
 
   const supabase = await createClient();
 

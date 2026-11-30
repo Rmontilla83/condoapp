@@ -6,7 +6,6 @@ import { isAdminRole } from "@/lib/permissions";
 import {
   getCurrentProfile,
   getDashboardContext,
-  getCurrentMonthExpenseSummary,
   getLatestRejectionsByInvoice,
 } from "@/lib/queries";
 import { todayInTimeZone, describeDueDate } from "@/lib/utils";
@@ -70,12 +69,9 @@ export default async function DashboardPage() {
   const tasa = Number(ctx.rate?.rate ?? 0);
   const totalBs = tasa > 0 ? actionableTotal * tasa : 0;
 
-  const [gastoDelMes, rechazos] = await Promise.all([
-    getCurrentMonthExpenseSummary(profile.organization_id, hoy),
-    // El rechazo tiene que llegar a la PRIMERA pantalla: es acá donde el
-    // propietario ve reaparecer una deuda que creía resuelta.
-    getLatestRejectionsByInvoice(actionableInvoices.map((i) => i.id)),
-  ]);
+  // El rechazo tiene que llegar a la PRIMERA pantalla: es acá donde el
+  // propietario ve reaparecer una deuda que creía resuelta.
+  const rechazos = await getLatestRejectionsByInvoice(actionableInvoices.map((i) => i.id));
   const inReviewTotal = inReviewInvoices.reduce((s, i) => s + Number(i.amount), 0);
   // Solo las unidades cuyas cuotas puede ver (mismo criterio que /pagos).
   const unidadesConCuotas = ctx.memberships
@@ -255,30 +251,6 @@ export default async function DashboardPage() {
         </Link>
       )}
 
-      {/* Transparencia del gasto. /finanzas ya lo resolvía bien pero no tenía
-          UN SOLO enlace desde el inicio, así que el propietario nunca descubría
-          que existía y la app le seguía pareciendo un cobrador. */}
-      {gastoDelMes.count > 0 && (
-        <Link
-          href="/finanzas"
-          className="group flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl bg-card border border-border p-5 transition-all duration-300 hover:border-cyan/40 hover:shadow-[0_18px_50px_-18px_rgb(15,46,90,0.18)]"
-        >
-          <div className="min-w-0">
-            <p className="font-meta text-mute">¿EN QUÉ SE FUE TU CUOTA?</p>
-            <p className="mt-2 text-[15px] text-marine-deep">
-              En {gastoDelMes.monthLabel} el condominio lleva gastados{" "}
-              <span className="font-mono tabular-nums">
-                {usd(gastoDelMes.total)}
-              </span>{" "}
-              en {gastoDelMes.count} concepto{gastoDelMes.count !== 1 ? "s" : ""}.
-            </p>
-          </div>
-          <span className="font-meta text-cyan-ink shrink-0 transition-transform group-hover:translate-x-0.5">
-            VER EL DETALLE →
-          </span>
-        </Link>
-      )}
-
       {/* Conserje: la pregunta que el vecino le haría al conserje de carne y
           hueso, a un toque. Cada sugerencia abre el chat con la pregunta hecha. */}
       <div className="rounded-2xl bg-marine-deep text-frost p-5 md:p-6">
@@ -349,6 +321,7 @@ export default async function DashboardPage() {
           <ActionTile
             href="/visitantes"
             label="Generar QR"
+            deshabilitado="En construcción"
             icon={
               <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z" />
@@ -422,11 +395,31 @@ function ActionTile({
   href,
   label,
   icon,
+  deshabilitado,
 }: {
   href: string;
   label: string;
   icon: React.ReactNode;
+  deshabilitado?: string;
 }) {
+  if (deshabilitado) {
+    return (
+      <div
+        aria-disabled="true"
+        className="flex cursor-not-allowed flex-col items-start gap-4 rounded-xl border border-border/70 bg-card/60 p-4 text-mute select-none"
+      >
+        <div className="flex w-full items-center justify-between gap-2">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-frost text-mute">
+            {icon}
+          </span>
+          <span className="rounded-full bg-frost px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-mute">
+            {deshabilitado}
+          </span>
+        </div>
+        <span className="text-[14px] font-medium text-mute">{label}</span>
+      </div>
+    );
+  }
   return (
     <Link
       href={href}
