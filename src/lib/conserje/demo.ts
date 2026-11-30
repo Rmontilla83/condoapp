@@ -5,7 +5,7 @@ import type { Turno } from "./conserje";
 import { sugerirAveria, type PropuestaAveria } from "./averia";
 
 /**
- * Modo demo del conserje: responde SIN la API de Anthropic.
+ * Modo demo del conserje: responde SIN la API de Gemini.
  *
  * Reconoce la intención por palabras clave y contesta con las mismas consultas
  * que usa Claude (consultas.ts), así que los datos son reales y el filtro de

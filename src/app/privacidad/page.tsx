@@ -30,7 +30,7 @@ export default function PrivacidadPage() {
       <section>
         <h2>Dónde se guardan</h2>
         <p>
-          Se guardan fuera de Venezuela, con proveedores externos: Supabase y Vercel para la base de datos y la aplicación, Resend para los correos, y Anthropic para responder las preguntas a Atri cuando funciona con inteligencia artificial.
+          Se guardan fuera de Venezuela, con proveedores externos: Supabase y Vercel para la base de datos y la aplicación, Resend para los correos, y Google (Gemini) para responder las preguntas a Atri cuando funciona con inteligencia artificial.
         </p>
       </section>
       <section>

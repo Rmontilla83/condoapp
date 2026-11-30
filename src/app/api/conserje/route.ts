@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { getCurrentProfile } from "@/lib/queries";
 import { armarContexto, LIMITE_DIARIO, preguntasDeHoy, responder } from "@/lib/conserje/conserje";
@@ -15,7 +14,7 @@ import { armarContexto, LIMITE_DIARIO, preguntasDeHoy, responder } from "@/lib/c
 // salen de las herramientas, y las herramientas están atadas a la sesión — pero
 // sí se acota el tamaño para que no se use como proxy barato a la API.
 //
-// Sin ANTHROPIC_API_KEY responde en modo demo (reglas, sin IA): ver demo.ts.
+// Sin GEMINI_API_KEY responde en modo demo (reglas, sin IA): ver demo.ts.
 
 export const maxDuration = 60;
 
@@ -66,14 +65,15 @@ export async function POST(request: NextRequest) {
     const { texto, modo, accion } = await responder(ctx, profile.full_name ?? "", cuerpo.mensajes);
     return NextResponse.json({ respuesta: texto, modo, accion: accion ?? null });
   } catch (e) {
-    if (e instanceof Anthropic.RateLimitError) {
+    const status = (e as { status?: number; statusCode?: number })?.status ?? (e as { statusCode?: number })?.statusCode;
+    if (status === 429 || status === 503) {
       return NextResponse.json(
         { error: "El conserje está atendiendo a mucha gente. Intenta en un minuto." },
         { status: 503 },
       );
     }
-    if (e instanceof Anthropic.APIError) {
-      console.error("[conserje] API", e.status, e.message);
+    if (status) {
+      console.error("[conserje] API", status, e instanceof Error ? e.message : e);
     } else {
       console.error("[conserje]", e instanceof Error ? e.message : e);
     }

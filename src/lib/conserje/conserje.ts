@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { GoogleGenAI } from "@google/genai";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getUnitIdsWithFeeAccess } from "@/lib/queries";
 import { DEFAULT_TIME_ZONE, todayInTimeZone } from "@/lib/utils";
@@ -6,18 +6,19 @@ import { herramientasDelConserje, type ConserjeContexto } from "./herramientas";
 import { responderDemo } from "./demo";
 import type { PropuestaAveria } from "./averia";
 
-/** Sin clave de Anthropic, el conserje responde con reglas (demo.ts). */
+/** Sin clave de Gemini, el conserje responde con reglas (demo.ts). */
 export function modoDelConserje(): "ia" | "demo" {
-  return process.env.ANTHROPIC_API_KEY && process.env.CONSERJE_MODO !== "demo" ? "ia" : "demo";
+  return (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) && process.env.CONSERJE_MODO !== "demo"
+    ? "ia"
+    : "demo";
 }
 
-// Claude Haiku 5.5 es el modelo más económico y alcanza para un conserje que
-// consulta datos con herramientas y responde corto. Se puede cambiar sin tocar
-// código con CONSERJE_MODELO (por ejemplo, claude-sonnet-5-5).
-const MODELO = process.env.CONSERJE_MODELO || "claude-haiku-5-5";
-// Haiku no tiene reintento automático con otro modelo cuando un clasificador de
-// seguridad declina; en los demás sí se pide.
-const CON_RESPALDO = !MODELO.includes("haiku");
+// Gemini 3.5 Flash-Lite es el modelo principal (ultra rápido y preciso con
+// herramientas en español). Si tiene un pico de demanda (503/429), cae
+// automáticamente a Gemini 4 Hydrogen para no dejar sin respuesta al vecino.
+const MODELO_PRINCIPAL = process.env.CONSERJE_MODELO || "gemini-3.5-flash-lite";
+const MODELO_RESPALDO = "gemini-4-hydrogen";
+const MAX_ITERACIONES = 6;
 
 /** Preguntas por persona por día. Cada una cuesta dinero en la API. */
 export const LIMITE_DIARIO = 40;
@@ -110,7 +111,7 @@ export async function responder(
     await registrar(ctx, 0, 0, ["demo"]);
     return { ...r, modo: "demo" };
   }
-  return { ...(await responderConClaude(ctx, nombre, historial)), modo: "ia" };
+  return { ...(await responderConGemini(ctx, nombre, historial)), modo: "ia" };
 }
 
 async function registrar(ctx: ConserjeContexto, entrada: number, salida: number, usadas: string[]) {
@@ -123,12 +124,20 @@ async function registrar(ctx: ConserjeContexto, entrada: number, salida: number,
   });
 }
 
-async function responderConClaude(
+function esErrorTransitorio(err: unknown): boolean {
+  const status = (err as { status?: number; statusCode?: number })?.status ?? (err as { statusCode?: number })?.statusCode;
+  if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) return true;
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return msg.includes("high demand") || msg.includes("unavailable") || msg.includes("overloaded") || msg.includes("rate limit");
+}
+
+async function responderConGemini(
   ctx: ConserjeContexto,
   nombre: string,
   historial: Turno[],
 ): Promise<{ texto: string; accion?: PropuestaAveria }> {
-  const client = new Anthropic();
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  const ai = new GoogleGenAI({ apiKey });
   let accion: PropuestaAveria | undefined;
 
   const quien = [
@@ -143,50 +152,113 @@ async function responderConClaude(
     .filter(Boolean)
     .join(" ");
 
-  const runner = client.beta.messages.toolRunner({
-    model: MODELO,
-    max_tokens: 16000,
-    max_iterations: 6,
-    output_config: { effort: "low" },
-    // Si el modelo declina por un clasificador de seguridad, la API reintenta
-    // con otro modelo dentro de la misma llamada, en vez de dejar al vecino sin
-    // respuesta.
-    ...(CON_RESPALDO ? { betas: ["server-side-fallback-2026-07-01" as const], fallbacks: "default" as const } : {}),
-    system: [
-      { type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } },
-      { type: "text", text: quien },
-    ],
-    tools: herramientasDelConserje(ctx, { alProponerAveria: (p) => (accion = p) }),
-    messages: historial,
+  const systemInstruction = `${SISTEMA}\n\nContexto de esta conversación:\n${quien}`;
+  const { declaraciones, ejecutar } = herramientasDelConserje(ctx, {
+    alProponerAveria: (p) => {
+      accion = p;
+    },
   });
+
+  // Convertimos el historial al formato de steps de la Interactions API
+  // (stateless con `store: false` para no retener datos financieros fuera de Supabase).
+  type StepEntrada = Record<string, unknown>;
+  const steps: StepEntrada[] = historial.map((t) => ({
+    type: t.role === "user" ? "user_input" : "model_output",
+    content: [{ type: "text", text: t.content }],
+  }));
 
   const usadas: string[] = [];
   let entrada = 0;
   let salida = 0;
-  let ultimo: Anthropic.Beta.BetaMessage | null = null;
-  for await (const mensaje of runner) {
-    ultimo = mensaje;
-    entrada +=
-      mensaje.usage.input_tokens +
-      (mensaje.usage.cache_read_input_tokens ?? 0) +
-      (mensaje.usage.cache_creation_input_tokens ?? 0);
-    salida += mensaje.usage.output_tokens;
-    for (const b of mensaje.content) if (b.type === "tool_use") usadas.push(b.name);
+  let modeloActivo = MODELO_PRINCIPAL;
+  let textoFinal = "";
+
+  for (let iter = 0; iter < MAX_ITERACIONES; iter++) {
+    let interaction;
+    try {
+      interaction = await ai.interactions.create({
+        model: modeloActivo,
+        system_instruction: systemInstruction,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- los steps combinan historial + function_call/function_result
+        input: steps as any,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- declaraciones JSON Schema de herramientas
+        tools: declaraciones as any,
+        store: false,
+      });
+    } catch (err) {
+      if (modeloActivo !== MODELO_RESPALDO && esErrorTransitorio(err)) {
+        modeloActivo = MODELO_RESPALDO;
+        interaction = await ai.interactions.create({
+          model: modeloActivo,
+          system_instruction: systemInstruction,
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          input: steps as any,
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          tools: declaraciones as any,
+          store: false,
+        });
+      } else {
+        throw err;
+      }
+    }
+
+    entrada += interaction.usage?.total_input_tokens ?? 0;
+    salida += interaction.usage?.total_output_tokens ?? 0;
+
+    const nuevosSteps = (interaction.steps ?? []) as Array<{
+      type: string;
+      id?: string;
+      name?: string;
+      arguments?: Record<string, unknown>;
+      signature?: string;
+      summary?: unknown;
+      content?: unknown;
+    }>;
+
+    const llamadas = nuevosSteps.filter((s) => s.type === "function_call" && s.name && s.id);
+    if (llamadas.length === 0) {
+      textoFinal = (interaction.output_text ?? "").trim();
+      break;
+    }
+
+    // Conservamos todos los steps devueltos por el modelo (incluyendo thought signatures y function_call)
+    for (const s of nuevosSteps) {
+      steps.push(s as StepEntrada);
+    }
+
+    // Ejecutamos las herramientas en paralelo y agregamos cada function_result
+    const resultados = await Promise.all(
+      llamadas.map(async (fc) => {
+        const nombreTool = fc.name!;
+        usadas.push(nombreTool);
+        try {
+          const res = await ejecutar(nombreTool, fc.arguments ?? {});
+          return {
+            type: "function_result",
+            call_id: fc.id!,
+            name: nombreTool,
+            result: res,
+          };
+        } catch (e) {
+          return {
+            type: "function_result",
+            call_id: fc.id!,
+            name: nombreTool,
+            result: JSON.stringify({ error: e instanceof Error ? e.message : "Error consultando datos" }),
+            is_error: true,
+          };
+        }
+      }),
+    );
+
+    steps.push(...resultados);
   }
 
-  // Se registra aunque la respuesta falle después: el costo ya ocurrió.
+  // Se registra aunque la respuesta sea vacía: el costo ya ocurrió.
   await registrar(ctx, entrada, salida, usadas);
 
-  if (!ultimo || ultimo.stop_reason === "refusal") {
-    return { texto: "No puedo ayudarte con eso. Si es un tema del condominio, escríbele a la administración." };
-  }
-  const texto = ultimo.content
-    .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("\n")
-    .trim();
-  if (!texto || ultimo.stop_reason === "tool_use") {
+  if (!textoFinal) {
     return { texto: "Se me complicó encontrar esa información. ¿Puedes preguntarme de otra forma?", accion };
   }
-  return { texto, accion };
+  return { texto: textoFinal, accion };
 }
