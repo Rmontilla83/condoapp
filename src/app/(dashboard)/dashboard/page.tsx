@@ -118,7 +118,7 @@ export default async function DashboardPage() {
       ? { href: "/pagos", texto: `Pagar ${usd(actionableTotal)}`, icono: "pagar", principal: true }
       : { href: "/pagos", texto: "Ver mis pagos", icono: "pagar" },
     { href: "/mantenimiento", texto: "Reportar una avería", icono: "averia" },
-    { href: "/visitantes", texto: "Invitar una visita", icono: "visita" },
+    { href: "/visitantes", texto: "Invitar una visita (QR)", icono: "visita", deshabilitado: "En construcción" },
     { href: "/reservas", texto: "Reservar un área", icono: "reservar" },
     { href: "/comunicados", texto: "Ver los avisos", icono: "avisos", cuenta: ctx.urgentAnnouncements.length || undefined },
   ];

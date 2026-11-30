@@ -21,6 +21,8 @@ export interface AccionInicio {
   principal?: boolean;
   /** Un número pequeño al lado: avisos sin leer, por ejemplo. */
   cuenta?: number;
+  /** Si viene, el botón no se puede tocar y muestra esta etiqueta (ej. «En construcción»). */
+  deshabilitado?: string;
 }
 
 const ICONOS: Record<AccionInicio["icono"], string> = {
@@ -63,24 +65,38 @@ export function InicioMovil({ saludo, lineas, acciones }: { saludo: string; line
       </div>
 
       <nav aria-label="Lo que puedes hacer" className="flex flex-col gap-2.5">
-        {acciones.map((a) => (
-          <Link
-            key={a.href + a.texto}
-            href={a.href}
-            className={`flex min-h-[58px] items-center gap-3.5 rounded-2xl border px-4 text-[16px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-cyan active:scale-[0.99] ${
-              a.principal ? "border-marine bg-marine text-frost" : "border-border bg-card text-marine-deep"
-            }`}
-          >
-            <Icono d={ICONOS[a.icono]} className={`h-6 w-6 ${a.principal ? "" : "text-marine"}`} />
-            <span className="min-w-0 flex-1">{a.texto}</span>
-            {a.cuenta ? (
-              <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-ember px-2 text-[13px] font-semibold tabular-nums text-marine-deep" aria-label={`${a.cuenta} sin leer`}>
-                {a.cuenta}
+        {acciones.map((a) =>
+          a.deshabilitado ? (
+            <div
+              key={a.href + a.texto}
+              aria-disabled="true"
+              className="flex min-h-[58px] cursor-not-allowed items-center gap-3.5 rounded-2xl border border-border/70 bg-card/60 px-4 text-[16px] font-semibold text-mute select-none"
+            >
+              <Icono d={ICONOS[a.icono]} className="h-6 w-6 text-mute/70" />
+              <span className="min-w-0 flex-1">{a.texto}</span>
+              <span className="shrink-0 rounded-full bg-frost px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-mute">
+                {a.deshabilitado}
               </span>
-            ) : null}
-            <Icono d="m9 6 6 6-6 6" className={`h-5 w-5 ${a.principal ? "text-frost/60" : "text-mute"}`} />
-          </Link>
-        ))}
+            </div>
+          ) : (
+            <Link
+              key={a.href + a.texto}
+              href={a.href}
+              className={`flex min-h-[58px] items-center gap-3.5 rounded-2xl border px-4 text-[16px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-cyan active:scale-[0.99] ${
+                a.principal ? "border-marine bg-marine text-frost" : "border-border bg-card text-marine-deep"
+              }`}
+            >
+              <Icono d={ICONOS[a.icono]} className={`h-6 w-6 ${a.principal ? "" : "text-marine"}`} />
+              <span className="min-w-0 flex-1">{a.texto}</span>
+              {a.cuenta ? (
+                <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-ember px-2 text-[13px] font-semibold tabular-nums text-marine-deep" aria-label={`${a.cuenta} sin leer`}>
+                  {a.cuenta}
+                </span>
+              ) : null}
+              <Icono d="m9 6 6 6-6 6" className={`h-5 w-5 ${a.principal ? "text-frost/60" : "text-mute"}`} />
+            </Link>
+          ),
+        )}
       </nav>
 
       <form

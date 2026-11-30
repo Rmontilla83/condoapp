@@ -6,12 +6,12 @@ import { usePathname } from "next/navigation";
 import { AtryumLogo } from "@/components/brand/atryum-logo";
 import { CondoMarca } from "@/components/brand/condo-marca";
 
-const navItems = [
+const navItems: Array<{ href: string; label: string; icon: string; enConstruccion?: boolean }> = [
   { href: "/dashboard", label: "Inicio", icon: "home" },
   { href: "/pagos", label: "Pagos", icon: "payments" },
   { href: "/mantenimiento", label: "Mantenimiento", icon: "maintenance" },
   { href: "/comunicados", label: "Comunicados", icon: "announcements" },
-  { href: "/visitantes", label: "Visitantes", icon: "qr" },
+  { href: "/visitantes", label: "Visitantes (QR)", icon: "qr", enConstruccion: true },
   { href: "/finanzas", label: "Finanzas", icon: "finanzas" },
   { href: "/reservas", label: "Reservas", icon: "reservas" },
   { href: "/decisiones", label: "Decisiones", icon: "votaciones" },
@@ -313,6 +313,22 @@ export function Sidebar({
       ) : (
         <nav aria-label="Secciones" className="flex-1 space-y-0.5 px-3 pb-6">
           {navItems.map((item) => {
+            if (item.enConstruccion) {
+              return (
+                <div
+                  key={item.href}
+                  aria-disabled="true"
+                  title="Próximamente disponible"
+                  className="flex cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] font-medium text-sidebar-foreground/40 select-none"
+                >
+                  {iconMap[item.icon]}
+                  <span className="truncate">{item.label}</span>
+                  <span className="ml-auto shrink-0 rounded-full border border-sidebar-foreground/20 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-sidebar-foreground/55">
+                    Pronto
+                  </span>
+                </div>
+              );
+            }
             const isActive = estaActivo(pathname, item.href);
             return (
               <Link

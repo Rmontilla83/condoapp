@@ -26,6 +26,7 @@ const mainItems = [
   {
     href: "/visitantes",
     label: "QR",
+    enConstruccion: true,
     icon: (
       <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z" />
@@ -131,6 +132,19 @@ export function BottomNav({ isAdmin = false, pendientes = {} }: { isAdmin?: bool
       >
         <div className="flex items-center justify-around py-2">
           {mainItems.map((item) => {
+            if ("enConstruccion" in item && item.enConstruccion && !isAdmin) {
+              return (
+                <div
+                  key={item.href}
+                  aria-disabled="true"
+                  title="En construcción"
+                  className="relative flex cursor-not-allowed flex-col items-center gap-1 px-2 py-1.5 text-[10px] font-medium whitespace-nowrap text-sidebar-foreground/35 select-none"
+                >
+                  {item.icon}
+                  <span>{item.label} · Pronto</span>
+                </div>
+              );
+            }
             const isActive = estaActivo(pathname, item.href);
             return (
               <Link

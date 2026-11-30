@@ -322,7 +322,7 @@ export function bienvenidaPropietario(p: {
       eyebrow: "Bienvenida",
       titulo: `${p.nombre ? `Hola ${p.nombre.split(" ")[0]}, ` : ""}tu condominio ya está en Atryum`,
       parrafos: [
-        `La administración de ${p.condominio} empezó a usar Atryum. Desde ahí ves lo que debes, reportas tus pagos con el comprobante, reservas áreas comunes, registras visitas y reportas averías.`,
+        `La administración de ${p.condominio} empezó a usar Atryum. Desde ahí ves lo que debes, consultas el detalle de gastos de tu recibo, reportas tus pagos con el comprobante, reservas áreas comunes y reportas averías.`,
         "Para entrar no necesitas contraseña: escribe tu correo y te llega un código de 6 dígitos.",
       ],
       destacado: { etiqueta: `Tu correo de acceso · ${p.unidades}`, valor: p.correo },

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getCurrentProfile, getEffectiveRole, getOrganization } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
 import { NewPassDialog } from "./new-pass-dialog";
@@ -11,6 +12,35 @@ export default async function VisitantesPage() {
 
   const effectiveRole = getEffectiveRole(profile);
   const isAdmin = effectiveRole === "admin" || effectiveRole === "super_admin";
+
+  // El módulo de pases QR aún está en construcción para residentes: aunque
+  // entren por URL directa, no pueden crear pases hasta activar la garita.
+  if (!isAdmin) {
+    return (
+      <div className="mx-auto max-w-xl py-8">
+        <div className="rounded-2xl border border-border bg-card p-6 md:p-8 space-y-4">
+          <span className="inline-block rounded-full bg-cyan/10 px-3 py-1 font-meta text-cyan-ink">
+            EN CONSTRUCCIÓN
+          </span>
+          <h1 className="font-display text-[clamp(1.6rem,3.5vw,2.2rem)] leading-[1.15] tracking-[-0.02em] text-marine-deep">
+            Pases QR de visitantes próximamente
+          </h1>
+          <p className="text-[15px] leading-relaxed text-mute">
+            Estamos preparando esta sección junto con la vigilancia del condominio para que puedas
+            autorizar visitas y deliveries desde tu teléfono. Por ahora no está disponible.
+          </p>
+          <div className="pt-2">
+            <Link
+              href="/dashboard"
+              className="inline-flex h-11 items-center rounded-xl bg-marine-deep px-5 text-[14px] font-semibold text-frost hover:bg-marine transition-colors"
+            >
+              Volver al inicio
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const supabase = await createClient();
 

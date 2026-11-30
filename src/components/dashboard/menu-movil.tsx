@@ -9,14 +9,14 @@ import { useEffect, useState } from "react";
  * pantalla completa con todas las secciones, en filas grandes. Reemplaza a la
  * barra inferior: el inicio es Atri con sus botones, y aquí queda lo demás.
  */
-const SECCIONES: { titulo: string; items: { href: string; texto: string }[] }[] = [
+const SECCIONES: { titulo: string; items: { href: string; texto: string; enConstruccion?: boolean }[] }[] = [
   {
     titulo: "Lo de todos los días",
     items: [
       { href: "/dashboard", texto: "Inicio" },
       { href: "/pagos", texto: "Pagos y estado de cuenta" },
       { href: "/mantenimiento", texto: "Reportar una avería" },
-      { href: "/visitantes", texto: "Invitar una visita" },
+      { href: "/visitantes", texto: "Invitar una visita (QR)", enConstruccion: true },
       { href: "/reservas", texto: "Reservar un área" },
       { href: "/comunicados", texto: "Avisos" },
     ],
@@ -84,19 +84,31 @@ export function MenuMovil() {
                 <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
                   {s.items.map((i) => (
                     <li key={i.href}>
-                      <Link
-                        href={i.href}
-                        onClick={() => setAbierto(false)}
-                        aria-current={activo(i.href) ? "page" : undefined}
-                        className={`flex min-h-[56px] items-center justify-between gap-3 px-4 text-[16px] font-medium ${
-                          activo(i.href) ? "bg-marine-deep text-frost" : "text-marine-deep"
-                        }`}
-                      >
-                        {i.texto}
-                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 opacity-50">
-                          <path d="m9 6 6 6-6 6" />
-                        </svg>
-                      </Link>
+                      {i.enConstruccion ? (
+                        <div
+                          aria-disabled="true"
+                          className="flex min-h-[56px] cursor-not-allowed items-center justify-between gap-3 px-4 text-[16px] font-medium text-mute select-none"
+                        >
+                          <span>{i.texto}</span>
+                          <span className="shrink-0 rounded-full bg-frost px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-mute">
+                            En construcción
+                          </span>
+                        </div>
+                      ) : (
+                        <Link
+                          href={i.href}
+                          onClick={() => setAbierto(false)}
+                          aria-current={activo(i.href) ? "page" : undefined}
+                          className={`flex min-h-[56px] items-center justify-between gap-3 px-4 text-[16px] font-medium ${
+                            activo(i.href) ? "bg-marine-deep text-frost" : "text-marine-deep"
+                          }`}
+                        >
+                          {i.texto}
+                          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 opacity-50">
+                            <path d="m9 6 6 6-6 6" />
+                          </svg>
+                        </Link>
+                      )}
                     </li>
                   ))}
                 </ul>
