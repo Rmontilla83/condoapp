@@ -8,7 +8,7 @@ import {
   formatoBsCorreo,
   formatoMonedaCorreo,
 } from "@/lib/email/templates";
-import { nombreDeOrg } from "@/lib/email/recipients";
+import { marcaDeOrg } from "@/lib/email/recipients";
 
 /**
  * GET /api/admin/prueba-correo
@@ -29,9 +29,9 @@ export async function GET() {
     return NextResponse.json({ error: "Tu perfil no tiene correo configurado." }, { status: 400 });
   }
 
-  const orgId = profile.organization_id;
-  const condominio = orgId ? await nombreDeOrg(orgId) : "Costa de Plata";
-  const rateData = orgId ? await getCurrentRate(orgId) : { rate: 0 };
+  const orgId = profile.organization_id ?? "29c3644c-eef8-40dd-aa6c-d26ead566d4f";
+  const marca = await marcaDeOrg(orgId);
+  const rateData = await getCurrentRate(orgId);
   const tasa = Number(rateData?.rate) || 0;
 
   // Monto unificado para Torre C · PB-8 (alícuota 0,91074 % + Marina 0,051932 % = 0,962672 % de $20.822,49)
@@ -39,14 +39,16 @@ export async function GET() {
   const bsUnificado = tasa > 0 ? formatoBsCorreo(Math.round(montoUnificado * tasa * 100) / 100) : null;
 
   const bienvenida = bienvenidaPropietario({
-    condominio,
+    condominio: marca.nombre,
+    logoUrl: marca.logoUrl,
     nombre: profile.full_name ?? "Rafael",
     correo: profile.email,
     unidades: "Apto Torre C · PB-8",
   });
 
   const cuota = cuotaEmitida({
-    condominio,
+    condominio: marca.nombre,
+    logoUrl: marca.logoUrl,
     concepto: "Cuota Diciembre 2026 (prueba)",
     monto: formatoMonedaCorreo(montoUnificado, "USD"),
     vencimiento: "31 de diciembre",

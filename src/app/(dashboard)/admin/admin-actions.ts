@@ -8,7 +8,7 @@ import { registrarEvento } from "@/lib/historial";
 import { revalidatePath } from "next/cache";
 import { enviarLote } from "@/lib/email/send";
 import { cuotaEmitida, formatoBsCorreo, formatoMonedaCorreo } from "@/lib/email/templates";
-import { emailsPorUnidad, nombreDeOrg } from "@/lib/email/recipients";
+import { emailsPorUnidad, marcaDeOrg } from "@/lib/email/recipients";
 import { computeInvoiceAmounts } from "@/lib/cobranza/compute-invoices";
 import { aplicarSaldos } from "@/lib/saldos";
 import { esMes, gastosDelMes, nombreDelMes } from "@/lib/cobranza/relacion-gastos";
@@ -431,7 +431,7 @@ export async function generateMonthlyInvoices(formData: FormData) {
   //  - un correo por unidad, no por persona repetida
   //  - si el envío falla, las cuotas ya están emitidas igual
   try {
-    const condominio = await nombreDeOrg(profile!.organization_id!);
+    const marca = await marcaDeOrg(profile!.organization_id!);
     // `aEmitir`, no `result.invoices`: si una parte de la tanda ya existía, esas
     // unidades no recibieron cuota nueva y no tienen por qué recibir el aviso.
     const conMonto = aAvisar.filter((inv) => Number(inv.amount) > 0);
@@ -449,7 +449,8 @@ export async function generateMonthlyInvoices(formData: FormData) {
 
     const mensajes = conMonto.flatMap((inv) => {
       const plantilla = cuotaEmitida({
-        condominio,
+        condominio: marca.nombre,
+        logoUrl: marca.logoUrl,
         concepto: inv.description,
         monto: formatoMonedaCorreo(inv.amount, inv.currency),
         vencimiento,

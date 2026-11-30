@@ -119,3 +119,17 @@ export async function nombreDeOrg(orgId: string): Promise<string> {
     .maybeSingle();
   return (data?.name as string) ?? "Tu condominio";
 }
+
+/** Nombre y logo (versión clara sobre fondo marino) del condominio para correos. */
+export async function marcaDeOrg(orgId: string): Promise<{ nombre: string; logoUrl: string | null }> {
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("organizations")
+    .select("name, logo_dark_url, logo_url")
+    .eq("id", orgId)
+    .maybeSingle();
+  return {
+    nombre: (data?.name as string) ?? "Tu condominio",
+    logoUrl: (data?.logo_dark_url as string | null) || (data?.logo_url as string | null) || null,
+  };
+}

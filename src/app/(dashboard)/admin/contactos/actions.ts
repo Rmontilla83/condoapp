@@ -13,7 +13,7 @@ import {
 } from "@/lib/contactos";
 import { CORREOS_APAGADOS, correosActivos, enviarLote } from "@/lib/email/send";
 import { bienvenidaPropietario } from "@/lib/email/templates";
-import { nombreDeOrg } from "@/lib/email/recipients";
+import { marcaDeOrg } from "@/lib/email/recipients";
 import { propietariosDeOrg } from "./datos";
 
 export interface ResultadoFila {
@@ -285,10 +285,11 @@ export async function invitarPropietarios(profileIds?: string[]): Promise<{ erro
   }
   if (porPersona.size === 0) return { enviados: 0, omitidos: 0 };
 
-  const condominio = await nombreDeOrg(orgId);
+  const marca = await marcaDeOrg(orgId);
   const mensajes = [...porPersona.values()].map((p) => {
     const m = bienvenidaPropietario({
-      condominio,
+      condominio: marca.nombre,
+      logoUrl: marca.logoUrl,
       nombre: p.nombre || null,
       correo: p.correo,
       unidades: p.unidades.length === 1 ? `Apto ${p.unidades[0]}` : `${p.unidades.length} unidades`,

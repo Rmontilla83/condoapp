@@ -42,6 +42,8 @@ function escapar(texto: string): string {
 
 interface LayoutParams {
   condominio: string;
+  /** Logo del condominio (preferiblemente versión blanca para fondo marino). */
+  logoUrl?: string | null;
   /** Etiqueta pequeña arriba del título. */
   eyebrow: string;
   titulo: string;
@@ -56,6 +58,7 @@ interface LayoutParams {
 
 export function layout({
   condominio,
+  logoUrl,
   eyebrow,
   titulo,
   parrafos,
@@ -86,11 +89,20 @@ export function layout({
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
             <tr>
               <td valign="middle">
-                <p style="margin:0;font:700 13px/1 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;letter-spacing:.22em;color:#FFFFFF;">ATRYUM</p>
-                <p style="margin:6px 0 0;font:500 15px/1.35 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#C7DDF5;">${escapar(condominio)}</p>
+                ${
+                  logoUrl
+                    ? `<img src="${escapar(logoUrl)}" alt="${escapar(condominio)}" height="44" style="display:block;max-height:44px;max-width:210px;width:auto;border:0;color:#FFFFFF;font:600 16px/1.2 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;" />`
+                    : `<p style="margin:0;font:700 13px/1 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;letter-spacing:.22em;color:#FFFFFF;">ATRYUM</p>
+                <p style="margin:6px 0 0;font:500 15px/1.35 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#C7DDF5;">${escapar(condominio)}</p>`
+                }
               </td>
               <td align="right" valign="middle">
-                <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#2FB4E6;"></span>
+                ${
+                  logoUrl
+                    ? `<p style="margin:0;font:700 11px/1 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;letter-spacing:.22em;color:#9FC2E8;">ATRYUM</p>
+                <p style="margin:5px 0 0;font:400 12px/1.2 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#C7DDF5;">${escapar(condominio)}</p>`
+                    : `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#2FB4E6;"></span>`
+                }
               </td>
             </tr>
           </table>
@@ -165,14 +177,16 @@ export function layout({
 
 export function pagoAprobado(p: {
   condominio: string;
+  logoUrl?: string | null;
   concepto: string;
   monto: string;
   unidad: string;
 }) {
   return {
-    asunto: `Tu pago de ${p.concepto} fue aprobado`,
+    asunto: `${p.condominio} · Tu pago de ${p.concepto} fue aprobado`,
     html: layout({
       condominio: p.condominio,
+      logoUrl: p.logoUrl,
       eyebrow: "Pago aprobado",
       titulo: "Listo, tu pago quedó registrado",
       parrafos: [
@@ -187,14 +201,16 @@ export function pagoAprobado(p: {
 
 export function pagoRechazado(p: {
   condominio: string;
+  logoUrl?: string | null;
   concepto: string;
   monto: string;
   motivo: string;
 }) {
   return {
-    asunto: `Tu comprobante de ${p.concepto} necesita una corrección`,
+    asunto: `${p.condominio} · Tu comprobante de ${p.concepto} necesita una corrección`,
     html: layout({
       condominio: p.condominio,
+      logoUrl: p.logoUrl,
       eyebrow: "Comprobante rechazado",
       titulo: "Necesitamos que revises algo de tu pago",
       parrafos: [
@@ -210,15 +226,17 @@ export function pagoRechazado(p: {
 
 export function comunicadoUrgente(p: {
   condominio: string;
+  logoUrl?: string | null;
   titulo: string;
   contenido: string;
 }) {
   const resumen =
     p.contenido.length > 400 ? `${p.contenido.slice(0, 400).trimEnd()}…` : p.contenido;
   return {
-    asunto: `Urgente · ${p.titulo}`,
+    asunto: `${p.condominio} · Urgente: ${p.titulo}`,
     html: layout({
       condominio: p.condominio,
+      logoUrl: p.logoUrl,
       eyebrow: "Comunicado urgente",
       titulo: p.titulo,
       parrafos: [resumen],
@@ -230,6 +248,7 @@ export function comunicadoUrgente(p: {
 
 export function mantenimientoActualizado(p: {
   condominio: string;
+  logoUrl?: string | null;
   titulo: string;
   estado: string;
   /** Lo que escribió el administrador al cambiar el estado, si escribió algo. */
@@ -238,10 +257,11 @@ export function mantenimientoActualizado(p: {
   const descartado = p.estado.toLowerCase().startsWith("cancel");
   return {
     asunto: descartado
-      ? `Tu reporte "${p.titulo}" fue descartado`
-      : `Tu reporte "${p.titulo}" pasó a ${p.estado.toLowerCase()}`,
+      ? `${p.condominio} · Tu reporte "${p.titulo}" fue descartado`
+      : `${p.condominio} · Tu reporte "${p.titulo}" pasó a ${p.estado.toLowerCase()}`,
     html: layout({
       condominio: p.condominio,
+      logoUrl: p.logoUrl,
       eyebrow: "Mantenimiento",
       titulo: descartado ? "Tu reporte fue descartado" : "Tu reporte avanzó",
       parrafos: [
@@ -257,6 +277,7 @@ export function mantenimientoActualizado(p: {
 
 export function cuotaEmitida(p: {
   condominio: string;
+  logoUrl?: string | null;
   concepto: string;
   monto: string;
   vencimiento: string;
@@ -264,11 +285,12 @@ export function cuotaEmitida(p: {
   equivalenteBs?: string | null;
 }) {
   return {
-    // El monto y el vencimiento van en el ASUNTO: mucha gente decide si abre un
-    // correo por el asunto, y esos son los dos datos que importan.
-    asunto: `Nueva cuota: ${p.concepto} · ${p.monto} · vence ${p.vencimiento}`,
+    // El condominio, monto y vencimiento van en el ASUNTO: mucha gente decide
+    // si abre un correo por el asunto, y esos son los datos que importan.
+    asunto: `${p.condominio} · ${p.concepto} · ${p.monto} · vence ${p.vencimiento}`,
     html: layout({
       condominio: p.condominio,
+      logoUrl: p.logoUrl,
       eyebrow: "Nueva cuota",
       titulo: p.concepto,
       parrafos: [
@@ -285,11 +307,18 @@ export function cuotaEmitida(p: {
   };
 }
 
-export function bienvenidaPropietario(p: { condominio: string; nombre: string | null; correo: string; unidades: string }) {
+export function bienvenidaPropietario(p: {
+  condominio: string;
+  logoUrl?: string | null;
+  nombre: string | null;
+  correo: string;
+  unidades: string;
+}) {
   return {
     asunto: `${p.condominio} ya está en Atryum: tu acceso`,
     html: layout({
       condominio: p.condominio,
+      logoUrl: p.logoUrl,
       eyebrow: "Bienvenida",
       titulo: `${p.nombre ? `Hola ${p.nombre.split(" ")[0]}, ` : ""}tu condominio ya está en Atryum`,
       parrafos: [

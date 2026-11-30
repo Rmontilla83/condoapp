@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enviarLote } from "@/lib/email/send";
 import { layout } from "@/lib/email/templates";
-import { nombreDeOrg } from "@/lib/email/recipients";
+import { marcaDeOrg } from "@/lib/email/recipients";
 
 /**
  * Avisos a personas (migration 046): la campana de la app y, si la persona
@@ -80,10 +80,11 @@ export async function notificar(
     const nuevos = new Set((insertadas ?? []).map((f) => f.profile_id as string));
 
     if (aviso.correo !== false) {
-      const condominio = await nombreDeOrg(orgId);
+      const marca = await marcaDeOrg(orgId);
       const base = process.env.NEXT_PUBLIC_PORTAL_URL ?? "https://portal.atryum.net";
       const html = layout({
-        condominio,
+        condominio: marca.nombre,
+        logoUrl: marca.logoUrl,
         eyebrow: "Aviso",
         titulo: aviso.titulo,
         parrafos: aviso.cuerpo ? [aviso.cuerpo] : [],
@@ -93,7 +94,7 @@ export async function notificar(
       await enviarLote(
         destinatarios
           .filter((d) => nuevos.has(d.id) && d.email)
-          .map((d) => ({ para: d.email!, asunto: aviso.titulo, html })),
+          .map((d) => ({ para: d.email!, asunto: `${marca.nombre} · ${aviso.titulo}`, html })),
         aviso.tipo,
       );
     }

@@ -19,7 +19,7 @@ import {
 import { enviarEmail } from "@/lib/email/send";
 import { notificar } from "@/lib/notificaciones";
 import { formatoMonedaCorreo, pagoAprobado, pagoRechazado } from "@/lib/email/templates";
-import { emailsDeUnidad, emailDePerfil, nombreDeOrg } from "@/lib/email/recipients";
+import { emailsDeUnidad, emailDePerfil, marcaDeOrg } from "@/lib/email/recipients";
 import { DEFAULT_TIME_ZONE, todayInTimeZone, zonedToISO } from "@/lib/utils";
 
 /** Tasa BCV vigente en una fecha (la última publicada hasta ese día). */
@@ -343,10 +343,10 @@ async function notificarPago(
     // persona; mandárselo también al propietario cuando lo subió el inquilino
     // (o al revés) convierte una corrección en una denuncia ante el otro.
     // Si por alguna razón no sabemos quién pagó, cae a los miembros activos.
-    const [porPagador, deLaUnidad, condominio] = await Promise.all([
+    const [porPagador, deLaUnidad, marca] = await Promise.all([
       emailDePerfil(tx.paid_by as string | null),
       emailsDeUnidad(inv.unit_id),
-      nombreDeOrg(orgId),
+      marcaDeOrg(orgId),
     ]);
     const para = porPagador.length > 0 ? porPagador : deLaUnidad;
     if (para.length === 0) return;
@@ -356,8 +356,8 @@ async function notificarPago(
 
     const plantilla =
       tipo === "aprobado"
-        ? pagoAprobado({ condominio, concepto, monto, unidad: "tu unidad" })
-        : pagoRechazado({ condominio, concepto, monto, motivo: motivo ?? "Sin motivo" });
+        ? pagoAprobado({ condominio: marca.nombre, logoUrl: marca.logoUrl, concepto, monto, unidad: "tu unidad" })
+        : pagoRechazado({ condominio: marca.nombre, logoUrl: marca.logoUrl, concepto, monto, motivo: motivo ?? "Sin motivo" });
 
     await enviarEmail({
       para,
