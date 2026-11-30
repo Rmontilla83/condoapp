@@ -27,7 +27,7 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
     .maybeSingle();
   if (!r || !(await puedeVerUnidad(profile, r.unit_id as string))) notFound();
 
-  const [membrete, { data: pagos }, { data: nota }, { data: duenos }] = await Promise.all([
+  const [membrete, { data: pagos }, { data: nota }, { data: duenos }, { data: gruposOrg }] = await Promise.all([
     membreteDe(r.organization_id as string),
     db
       .from("transactions")
@@ -37,6 +37,12 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
       .order("paid_at"),
     db.from("credit_notes").select("number, reason, created_at").eq("invoice_id", id).maybeSingle(),
     db.from("unit_members").select("profiles(full_name)").eq("unit_id", r.unit_id as string).eq("role", "owner").eq("active", true),
+    db
+      .from("charge_groups")
+      .select("name, aliquot, charge_group_members(unit_id, weight)")
+      .eq("organization_id", r.organization_id as string)
+      .eq("active", true)
+      .not("aliquot", "is", null),
   ]);
   const u = (Array.isArray(r.units) ? r.units[0] : r.units) as { unit_number: string; block: string | null; aliquot: number | null } | null;
   const propietarios = (duenos ?? [])
@@ -55,6 +61,22 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
   const parte = totalGastos > 0 ? base / totalGastos : 0;
   const categorias = (relacion?.detalle ?? []) as CategoriaDeGasto[];
   const pct = (n: number) => `${Number(n).toLocaleString("es-VE", { maximumFractionDigits: 3 })} %`;
+
+  // Si la unidad pertenece a un grupo con alícuota propia (ej. Marina) y el recibo lo incluye:
+  const extraGrupos = (gruposOrg ?? [])
+    .map((g) => {
+      const miembros = (g.charge_group_members ?? []) as { unit_id: string; weight: number }[];
+      const sumW = miembros.reduce((s, m) => s + (Number(m.weight) > 0 ? Number(m.weight) : 0), 0);
+      const mio = miembros.find((m) => m.unit_id === (r.unit_id as string));
+      const pctGrupo = sumW > 0 && mio && Number(mio.weight) > 0 ? (Number(g.aliquot) * Number(mio.weight)) / sumW : 0;
+      return { nombre: g.name as string, pct: pctGrupo };
+    })
+    .filter((g) => g.pct > 0);
+  const incluyeGrupos =
+    extraGrupos.length > 0 &&
+    u?.aliquot != null &&
+    totalGastos > 0 &&
+    parte * 100 > Number(u.aliquot) + 0.001;
 
   const hoy = todayInTimeZone(membrete.timezone);
   const pendiente = r.status === "cancelled" ? 0 : pendienteDe(r);
@@ -89,7 +111,16 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
         <Dato etiqueta="UNIDAD">{u ? `${u.block ? `${u.block} · ` : ""}${u.unit_number}` : "—"}</Dato>
         <Dato etiqueta="PROPIETARIO">{propietarios || "—"}</Dato>
-        {u?.aliquot != null && <Dato etiqueta="ALÍCUOTA">{Number(u.aliquot).toLocaleString("es-VE", { maximumFractionDigits: 6 })} %</Dato>}
+        {u?.aliquot != null && (
+          <Dato etiqueta="ALÍCUOTA">
+            {Number(u.aliquot).toLocaleString("es-VE", { maximumFractionDigits: 6 })} %
+            {incluyeGrupos && (
+              <span className="block text-[11px] font-normal text-mute">
+                + {extraGrupos.map((g) => `${g.pct.toLocaleString("es-VE", { maximumFractionDigits: 6 })} % ${g.nombre}`).join(", ")}
+              </span>
+            )}
+          </Dato>
+        )}
         <Dato etiqueta="TIPO">{ETIQUETA_TIPO[r.kind as string] ?? "Cuota"}</Dato>
         <Dato etiqueta="VENCE">{fechaLarga(r.due_date as string)}</Dato>
         <Dato etiqueta="MONEDA">{r.currency as string}</Dato>

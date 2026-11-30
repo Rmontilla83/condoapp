@@ -7,7 +7,7 @@ import { puede, requireAdmin, sinPermiso } from "@/lib/permissions";
 import { registrarEvento } from "@/lib/historial";
 import { revalidatePath } from "next/cache";
 import { enviarLote } from "@/lib/email/send";
-import { cuotaEmitida } from "@/lib/email/templates";
+import { cuotaEmitida, formatoBsCorreo, formatoMonedaCorreo } from "@/lib/email/templates";
 import { emailsPorUnidad, nombreDeOrg } from "@/lib/email/recipients";
 import { computeInvoiceAmounts } from "@/lib/cobranza/compute-invoices";
 import { aplicarSaldos } from "@/lib/saldos";
@@ -248,12 +248,28 @@ export async function generateMonthlyInvoices(formData: FormData) {
   const rateData = await getCurrentRate(profile!.organization_id!);
   const exchange_rate = Number(rateData.rate) || null;
 
+  const incluirGrupos = mode === "by_aliquot" && formData.get("incluir_grupos") === "on";
   const { data: gruposAparte } = await supabase
     .from("charge_groups")
-    .select("aliquot")
+    .select("name, aliquot, charge_group_members(unit_id, weight)")
     .eq("organization_id", profile!.organization_id!)
     .eq("active", true)
     .not("aliquot", "is", null);
+
+  const extraGroups = incluirGrupos
+    ? (gruposAparte ?? [])
+        .filter((g) => Number(g.aliquot) > 0)
+        .map((g) => ({
+          name: g.name as string,
+          aliquot: Number(g.aliquot),
+          weights: Object.fromEntries(
+            ((g.charge_group_members ?? []) as Array<{ unit_id: string; weight: number }>).map((m) => [
+              m.unit_id,
+              Number(m.weight),
+            ]),
+          ),
+        }))
+    : undefined;
 
   const result = computeInvoiceAmounts({
     organization_id: profile!.organization_id!,
@@ -272,6 +288,7 @@ export async function generateMonthlyInvoices(formData: FormData) {
     group_weights,
     group_total,
     group_aliquot_sum: (gruposAparte ?? []).reduce((s, g) => s + Number(g.aliquot), 0),
+    extra_groups: extraGroups,
     reserve_pct: pctFondo,
     contingency_pct: pctConting,
     reserve_all: fondoTodo,
@@ -434,12 +451,12 @@ export async function generateMonthlyInvoices(formData: FormData) {
       const plantilla = cuotaEmitida({
         condominio,
         concepto: inv.description,
-        monto: `${inv.currency} ${Number(inv.amount).toFixed(2)}`,
+        monto: formatoMonedaCorreo(inv.amount, inv.currency),
         vencimiento,
         // La tasa que se congeló al emitir la cuota, no la de hoy.
         equivalenteBs:
           inv.amount_bs && Number(inv.amount_bs) > 0
-            ? `Bs ${Number(inv.amount_bs).toFixed(2)}`
+            ? formatoBsCorreo(inv.amount_bs)
             : null,
       });
       return (porUnidad.get(inv.unit_id) ?? []).map((para) => ({

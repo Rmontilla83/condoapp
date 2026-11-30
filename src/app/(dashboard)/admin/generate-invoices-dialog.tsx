@@ -58,6 +58,8 @@ interface FormState {
   expense_month: string;
   /** Sumar a la cuota mensual el aporte al fondo de reserva. */
   incluir_fondo: boolean;
+  /** Incluir grupos con alícuota propia (ej. Marina) en el mismo recibo. */
+  incluir_grupos: boolean;
   /** La derrama completa va a un fondo. */
   fondo_todo: boolean;
   /** A cuál fondo va la derrama. */
@@ -103,6 +105,7 @@ export function GenerateInvoicesDialog({ org, units, feeTypeAmounts, exchangeRat
     group_total: "",
     expense_month: "",
     incluir_fondo: Number(org.reserve_fund_pct ?? 0) + Number(org.contingency_fund_pct ?? 0) > 0,
+    incluir_grupos: groups.some((g) => Number(g.aliquot ?? 0) > 0),
     fondo_todo: false,
     fondo_destino: "reserva",
   }));
@@ -156,6 +159,12 @@ export function GenerateInvoicesDialog({ org, units, feeTypeAmounts, exchangeRat
       group_weights: form.mode === "by_group" ? groups.find((g) => g.id === form.group_id)?.weights : undefined,
       group_total: form.mode === "by_group" && form.group_total ? parseFloat(form.group_total) : undefined,
       group_aliquot_sum: groups.reduce((s, g) => s + Number(g.aliquot ?? 0), 0),
+      extra_groups:
+        form.mode === "by_aliquot" && form.incluir_grupos
+          ? groups
+              .filter((g) => Number(g.aliquot ?? 0) > 0)
+              .map((g) => ({ name: g.name, aliquot: Number(g.aliquot), weights: g.weights }))
+          : undefined,
       reserve_pct: form.kind === "monthly" && form.incluir_fondo ? Number(org.reserve_fund_pct ?? 0) : 0,
       contingency_pct: form.kind === "monthly" && form.incluir_fondo ? Number(org.contingency_fund_pct ?? 0) : 0,
       reserve_all: form.kind === "extraordinary" && form.fondo_todo,
@@ -185,6 +194,7 @@ export function GenerateInvoicesDialog({ org, units, feeTypeAmounts, exchangeRat
       group_total: "",
     expense_month: "",
       incluir_fondo: Number(org.reserve_fund_pct ?? 0) + Number(org.contingency_fund_pct ?? 0) > 0,
+      incluir_grupos: groups.some((g) => Number(g.aliquot ?? 0) > 0),
       fondo_todo: false,
       fondo_destino: "reserva",
     });
@@ -274,7 +284,10 @@ export function GenerateInvoicesDialog({ org, units, feeTypeAmounts, exchangeRat
     }
     if (form.mode === "flat") fd.set("flat_amount", form.flat_amount);
     if (form.mode === "divide_total") fd.set("total_amount", form.total_amount);
-    if (form.mode === "by_aliquot") fd.set("base_amount", form.base_amount);
+    if (form.mode === "by_aliquot") {
+      fd.set("base_amount", form.base_amount);
+      if (form.incluir_grupos) fd.set("incluir_grupos", "on");
+    }
     if (form.kind === "monthly" && form.expense_month && (form.mode === "by_aliquot" || form.mode === "by_group")) {
       fd.set("expense_month", form.expense_month);
     }
@@ -689,8 +702,14 @@ function ModeStep({
     const valor = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
     return { valor, texto: `${MONTH_LABELS[d.getMonth()]} ${d.getFullYear()}` };
   });
+  const gruposConAlicuota = groups.filter((g) => Number(g.aliquot ?? 0) > 0);
   const grupoElegido = resumen?.grupos.find((g) => g.id === form.group_id) ?? null;
-  const montoSugerido = form.mode === "by_group" ? (grupoElegido?.monto ?? null) : (resumen?.porAlicuota ?? null);
+  const montoSugerido =
+    form.mode === "by_group"
+      ? (grupoElegido?.monto ?? null)
+      : form.incluir_grupos && gruposConAlicuota.length > 0
+        ? (resumen?.total ?? null)
+        : (resumen?.porAlicuota ?? null);
   const detalleFondos = [pctFondo > 0 ? `reserva ${pc(pctFondo)}` : null, pctConting > 0 ? `contingencia ${pc(pctConting)}` : null]
     .filter(Boolean)
     .join(" y ");
@@ -789,22 +808,42 @@ function ModeStep({
       )}
 
       {form.mode === "by_aliquot" && (
-        <div className="space-y-2 rounded-lg bg-cyan/5 border border-cyan/20 p-3">
-          <Label htmlFor="base-amount">Total a repartir entre las unidades</Label>
-          <Input
-            id="base-amount"
-            type="number"
-            step="0.01"
-            min="0"
-            value={form.base_amount}
-            placeholder="5200.00"
-            onChange={(e) => onChange((p) => ({ ...p, base_amount: e.target.value }))}
-          />
-          <p className="text-[12px] text-mute">
-            Se reparte proporcional a la alícuota de cada unidad. El total cobrado siempre es exacto.
-            {groups.some((g) => Number(g.aliquot ?? 0) > 0) &&
-              ` No incluyas aquí ${groups.filter((g) => Number(g.aliquot ?? 0) > 0).map((g) => g.name).join(", ")}: se emite aparte, por grupo.`}
-          </p>
+        <div className="space-y-3 rounded-lg bg-cyan/5 border border-cyan/20 p-3">
+          <div className="space-y-2">
+            <Label htmlFor="base-amount">Total a repartir entre las unidades</Label>
+            <Input
+              id="base-amount"
+              type="number"
+              step="0.01"
+              min="0"
+              value={form.base_amount}
+              placeholder="5200.00"
+              onChange={(e) => onChange((p) => ({ ...p, base_amount: e.target.value }))}
+            />
+            <p className="text-[12px] text-mute">
+              Se reparte proporcional a la alícuota de cada unidad. El total cobrado siempre es exacto.
+              {gruposConAlicuota.length > 0 && !form.incluir_grupos &&
+                ` No incluyas aquí ${gruposConAlicuota.map((g) => g.name).join(", ")}: se emite aparte, por grupo.`}
+            </p>
+          </div>
+          {gruposConAlicuota.length > 0 && (
+            <label className="flex items-start gap-3 rounded-lg border border-border bg-background p-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.incluir_grupos}
+                onChange={(e) => onChange((p) => ({ ...p, incluir_grupos: e.target.checked }))}
+                className="mt-0.5 h-4 w-4 cursor-pointer"
+              />
+              <span className="text-[13px]">
+                <span className="block font-semibold text-marine-deep">
+                  Incluir {gruposConAlicuota.map((g) => `${g.name} (${pc(Math.round(Number(g.aliquot) * 100) / 100)})`).join(", ")} en el mismo recibo
+                </span>
+                <span className="block text-[12px] text-mute mt-0.5">
+                  Cada apartamento recibe un solo recibo y un solo correo con su cuota y su parte del grupo sumadas.
+                </span>
+              </span>
+            </label>
+          )}
         </div>
       )}
 
@@ -841,7 +880,8 @@ function ModeStep({
               {resumen.grupos.map((g) => (
                 <div key={g.id} className="flex justify-between">
                   <span>
-                    {g.nombre} ({pc(Math.round(g.pct * 100) / 100)}), se emite aparte
+                    {g.nombre} ({pc(Math.round(g.pct * 100) / 100)})
+                    {form.mode === "by_aliquot" && form.incluir_grupos ? ", incluido en el mismo recibo" : ", se emite aparte"}
                   </span>
                   <span className="font-mono">{usd(g.monto)}</span>
                 </div>

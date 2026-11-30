@@ -54,6 +54,12 @@ export interface ComputeInput {
    * reparto: solo evita avisar que «falta» un porcentaje que ya tiene explicación.
    */
   group_aliquot_sum?: number;
+  /**
+   * Grupos con alícuota propia (ej. Marina) que se INCLUYEN en el mismo recibo
+   * de `by_aliquot`: cada miembro suma su proporción del grupo a su alícuota,
+   * evitando emitir dos recibos y dos correos separados.
+   */
+  extra_groups?: Array<{ name: string; aliquot: number; weights: Record<string, number> }>;
   /** % de aporte al fondo de reserva que se SUMA al monto de la emisión. */
   reserve_pct?: number;
   /** % de aporte al fondo de contingencia, que también se SUMA (migration 070). */
@@ -228,15 +234,34 @@ export function computeInvoiceAmounts(input: ComputeInput): ComputeResult {
           `${exentas.length} unidad(es) están exentas (alícuota 0) y recibirán cuota de $0.`,
         );
       }
-      if (Math.abs(sumAliquot + (input.group_aliquot_sum ?? 0) - 100) >= 0.01) {
+
+      // Grupos incluidos en el mismo recibo (ej. Marina): su alícuota se suma
+      // a la de cada miembro en proporción a su peso dentro del grupo.
+      const extraByUnit = new Map<string, number>();
+      let extraAliquotSum = 0;
+      for (const g of input.extra_groups ?? []) {
+        if (!(g.aliquot > 0)) continue;
+        const sumW = Object.values(g.weights).reduce((s, w) => s + (w > 0 ? w : 0), 0);
+        if (sumW <= 0) continue;
+        extraAliquotSum += g.aliquot;
+        for (const [uid, w] of Object.entries(g.weights)) {
+          if (w > 0) {
+            extraByUnit.set(uid, (extraByUnit.get(uid) ?? 0) + (g.aliquot * w) / sumW);
+          }
+        }
+      }
+
+      const totalCubierto =
+        sumAliquot + (extraAliquotSum > 0 ? extraAliquotSum : (input.group_aliquot_sum ?? 0));
+      if (Math.abs(totalCubierto - 100) >= 0.01) {
         warnings.push(
-          `Las alícuotas suman ${sumAliquot.toFixed(2)}% (no 100%). Se reparte el total de $${base.toFixed(2)} de forma proporcional para que el cobro sea exacto.`,
+          `Las alícuotas suman ${(sumAliquot + extraAliquotSum).toFixed(2)}% (no 100%). Se reparte el total de $${base.toFixed(2)} de forma proporcional para que el cobro sea exacto.`,
         );
       }
-      // Reparto proporcional a la alícuota: Σ montos = base exacto.
+      // Reparto proporcional a la alícuota (+ grupos incluidos): Σ montos = base exacto.
       perUnit = distributeExact(
         round2(base * factor),
-        input.units.map((u) => ({ id: u.id, w: u.aliquot ?? 0 })),
+        input.units.map((u) => ({ id: u.id, w: (u.aliquot ?? 0) + (extraByUnit.get(u.id) ?? 0) })),
       );
       break;
     }

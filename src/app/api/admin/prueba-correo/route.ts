@@ -2,15 +2,20 @@ import { NextResponse } from "next/server";
 import { getCurrentProfile, getCurrentRate } from "@/lib/queries";
 import { isAdminRole } from "@/lib/permissions";
 import { correosActivos, emailHabilitado, enviarLote } from "@/lib/email/send";
-import { bienvenidaPropietario, cuotaEmitida } from "@/lib/email/templates";
+import {
+  bienvenidaPropietario,
+  cuotaEmitida,
+  formatoBsCorreo,
+  formatoMonedaCorreo,
+} from "@/lib/email/templates";
 import { nombreDeOrg } from "@/lib/email/recipients";
 
 /**
  * GET /api/admin/prueba-correo
  *
- * Envía correos de prueba (bienvenida + muestra de Cuota y Marina Diciembre 2026)
- * ÚNICAMENTE al correo del administrador/super_admin autenticado. No crea recibos
- * ni toca la base de datos.
+ * Envía correos de prueba (bienvenida + 1 solo recibo unificado de Diciembre 2026
+ * con cuota + Marina) ÚNICAMENTE al correo del administrador/super_admin
+ * autenticado. No crea recibos ni toca la base de datos.
  */
 export async function GET() {
   const profile = await getCurrentProfile();
@@ -29,11 +34,9 @@ export async function GET() {
   const rateData = orgId ? await getCurrentRate(orgId) : { rate: 0 };
   const tasa = Number(rateData?.rate) || 0;
 
-  // Montos de muestra calculados para Torre C · PB-8 (alícuota 0,91074 % + Marina)
-  const montoCuota = 189.64;
-  const montoMarina = 10.81;
-  const bsCuota = tasa > 0 ? `Bs ${(Math.round(montoCuota * tasa * 100) / 100).toFixed(2)}` : null;
-  const bsMarina = tasa > 0 ? `Bs ${(Math.round(montoMarina * tasa * 100) / 100).toFixed(2)}` : null;
+  // Monto unificado para Torre C · PB-8 (alícuota 0,91074 % + Marina 0,051932 % = 0,962672 % de $20.822,49)
+  const montoUnificado = 200.45;
+  const bsUnificado = tasa > 0 ? formatoBsCorreo(Math.round(montoUnificado * tasa * 100) / 100) : null;
 
   const bienvenida = bienvenidaPropietario({
     condominio,
@@ -45,24 +48,15 @@ export async function GET() {
   const cuota = cuotaEmitida({
     condominio,
     concepto: "Cuota Diciembre 2026 (prueba)",
-    monto: `USD ${montoCuota.toFixed(2)}`,
+    monto: formatoMonedaCorreo(montoUnificado, "USD"),
     vencimiento: "31 de diciembre",
-    equivalenteBs: bsCuota,
-  });
-
-  const marina = cuotaEmitida({
-    condominio,
-    concepto: "Marina Diciembre 2026 (prueba)",
-    monto: `USD ${montoMarina.toFixed(2)}`,
-    vencimiento: "31 de diciembre",
-    equivalenteBs: bsMarina,
+    equivalenteBs: bsUnificado,
   });
 
   const resultado = await enviarLote(
     [
       { para: profile.email, asunto: bienvenida.asunto, html: bienvenida.html },
       { para: profile.email, asunto: cuota.asunto, html: cuota.html },
-      { para: profile.email, asunto: marina.asunto, html: marina.html },
     ],
     "prueba_correo_admin",
   );
@@ -73,6 +67,8 @@ export async function GET() {
     correos_activos: correosActivos(),
     email_habilitado: emailHabilitado(),
     tasa_bcv: tasa || null,
+    monto_unificado: formatoMonedaCorreo(montoUnificado, "USD"),
+    equivalente_bs: bsUnificado,
     ...resultado,
   });
 }

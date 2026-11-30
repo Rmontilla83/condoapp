@@ -18,7 +18,7 @@ import {
 } from "@/lib/rejection-reasons";
 import { enviarEmail } from "@/lib/email/send";
 import { notificar } from "@/lib/notificaciones";
-import { pagoAprobado, pagoRechazado } from "@/lib/email/templates";
+import { formatoMonedaCorreo, pagoAprobado, pagoRechazado } from "@/lib/email/templates";
 import { emailsDeUnidad, emailDePerfil, nombreDeOrg } from "@/lib/email/recipients";
 import { DEFAULT_TIME_ZONE, todayInTimeZone, zonedToISO } from "@/lib/utils";
 
@@ -351,7 +351,7 @@ async function notificarPago(
     const para = porPagador.length > 0 ? porPagador : deLaUnidad;
     if (para.length === 0) return;
 
-    const monto = `${(tx.currency as string) ?? "USD"} ${Number(tx.amount ?? 0).toFixed(2)}`;
+    const monto = formatoMonedaCorreo(tx.amount as number, (tx.currency as string) ?? "USD");
     const concepto = inv.description ?? "tu cuota";
 
     const plantilla =

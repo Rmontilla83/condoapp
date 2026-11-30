@@ -10,6 +10,20 @@
  * (#17738F / #B4530F), por el mismo motivo de contraste que en la app.
  */
 
+import { monto as fmtMonto } from "@/lib/format";
+
+/** 200.45, "USD" → "$200,45 USD" · 1234.5, "EUR" → "EUR 1.234,50" */
+export function formatoMonedaCorreo(cantidad: number | string | null | undefined, moneda = "USD"): string {
+  const m = (moneda || "USD").toUpperCase();
+  const num = fmtMonto(cantidad);
+  return m === "USD" ? `$${num} USD` : `${m} ${num}`;
+}
+
+/** 186126.93 → "Bs. 186.126,93" */
+export function formatoBsCorreo(cantidad: number | string | null | undefined): string {
+  return `Bs. ${fmtMonto(cantidad)}`;
+}
+
 function portalUrl(): string {
   return (
     process.env.NEXT_PUBLIC_PORTAL_URL ??
@@ -34,7 +48,7 @@ interface LayoutParams {
   /** Párrafos del cuerpo. Se escapan. */
   parrafos: string[];
   /** Bloque destacado opcional (monto, motivo del rechazo, etc.). */
-  destacado?: { etiqueta: string; valor: string; tono?: "neutro" | "alerta" };
+  destacado?: { etiqueta: string; valor: string; subvalor?: string | null; tono?: "neutro" | "alerta" };
   cta?: { texto: string; href: string };
   /** Cierre en letra chica. */
   pie?: string;
@@ -86,6 +100,11 @@ export function layout({
             <tr><td style="padding:14px 16px;">
               <p style="margin:0;font:700 11px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#5D6E86;">${escapar(destacado.etiqueta)}</p>
               <p style="margin:6px 0 0;font:700 19px/1.35 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:${colorDestacado};">${escapar(destacado.valor)}</p>
+              ${
+                destacado.subvalor
+                  ? `<p style="margin:4px 0 0;font:500 14px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#5D6E86;">${escapar(destacado.subvalor)}</p>`
+                  : ""
+              }
             </td></tr>
           </table>
         </td></tr>`
@@ -235,8 +254,9 @@ export function cuotaEmitida(p: {
         "En la app tienes los datos bancarios y el monto exacto para transferir, y ahí mismo registras el pago.",
       ],
       destacado: {
-        etiqueta: `Monto · vence el ${p.vencimiento}`,
-        valor: p.equivalenteBs ? `${p.monto}  ·  ${p.equivalenteBs}` : p.monto,
+        etiqueta: `Monto a pagar · vence el ${p.vencimiento}`,
+        valor: p.monto,
+        subvalor: p.equivalenteBs ? `Equivalente BCV: ${p.equivalenteBs}` : null,
       },
       cta: { texto: "Ver y pagar", href: `${portalUrl()}/pagos` },
     }),
