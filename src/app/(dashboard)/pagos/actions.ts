@@ -20,6 +20,29 @@ import { enviarEmail } from "@/lib/email/send";
 import { notificar } from "@/lib/notificaciones";
 import { pagoAprobado, pagoRechazado } from "@/lib/email/templates";
 import { emailsDeUnidad, emailDePerfil, nombreDeOrg } from "@/lib/email/recipients";
+import { DEFAULT_TIME_ZONE, todayInTimeZone, zonedToISO } from "@/lib/utils";
+
+/** Tasa BCV vigente en una fecha (la última publicada hasta ese día). */
+async function tasaEnFecha(orgId: string, fecha: string): Promise<number | null> {
+  const { data } = await createAdminClient()
+    .from("exchange_rates")
+    .select("rate")
+    .eq("organization_id", orgId)
+    .lte("effective_date", fecha)
+    .order("effective_date", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data ? Number(data.rate) : null;
+}
+
+/** Permite al propietario ver la tasa BCV de un día anterior al reportar un pago viejo. */
+export async function tasaParaFecha(fecha: string): Promise<{ tasa: number | null }> {
+  const profile = await getCurrentProfile();
+  if (!profile?.organization_id || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+    return { tasa: null };
+  }
+  return { tasa: await tasaEnFecha(profile.organization_id, fecha) };
+}
 
 /**
  * Sube 1 comprobante que cubre N invoices (n>=1). Crea N transactions
@@ -49,6 +72,7 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
   const reference = (formData.get("reference") as string)?.trim();
   const method = (formData.get("method") as string) || "transfer";
   const photo = formData.get("receipt") as File;
+  const paidDateRaw = (formData.get("paid_date") as string)?.trim() || "";
 
   // La misma regla que aplica el diálogo, pero acá, que es donde vale: el
   // cliente puede tener el bundle viejo, o alguien puede llamar la acción
@@ -156,14 +180,29 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
 
   const groupId = invoices.length > 1 ? crypto.randomUUID() : null;
 
-  // Tasa del día, congelada en la transacción.
-  //
-  // Las columnas `amount_bs` y `currency_paid` existen desde la migration 007 y
-  // nunca las escribió nadie: de un pago hecho en bolívares no quedaba ningún
-  // rastro de a qué tasa se hizo. Sin eso no hay constancia que valga: seis
-  // meses después nadie puede reconstruir cuánto se transfirió realmente.
-  const rateData = await getCurrentRate(profile.organization_id as string);
-  const tasa = Number(rateData?.rate) || 0;
+  // Fecha real del pago (puede ser pasada si el vecino tardó en reportarlo).
+  const { data: orgTz } = await createAdminClient()
+    .from("organizations")
+    .select("timezone")
+    .eq("id", profile.organization_id as string)
+    .maybeSingle();
+  const tz = (orgTz?.timezone as string) || DEFAULT_TIME_ZONE;
+  const hoy = todayInTimeZone(tz);
+  if (paidDateRaw && (!/^\d{4}-\d{2}-\d{2}$/.test(paidDateRaw) || paidDateRaw > hoy)) {
+    return { error: "La fecha del pago no puede ser futura." };
+  }
+  const fechaPago = paidDateRaw || hoy;
+  const paidAt = fechaPago === hoy ? new Date().toISOString() : zonedToISO(fechaPago, "12:00", tz);
+
+  // Tasa del día del pago, congelada en la transacción.
+  // Si el pago es de un día anterior, se toma la tasa BCV vigente en esa fecha.
+  let tasa = 0;
+  if (fechaPago === hoy) {
+    const rateData = await getCurrentRate(profile.organization_id as string);
+    tasa = Number(rateData?.rate) || 0;
+  } else {
+    tasa = (await tasaEnFecha(profile.organization_id as string, fechaPago)) ?? 0;
+  }
 
   const txInserts = invoices.map((inv) => ({
     invoice_id: inv.id as string,
@@ -175,12 +214,10 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
     reference: reference || null,
     receipt_url: receiptUrl,
     paid_by: profile.id,
+    paid_at: paidAt,
     status: "pending" as const,
     payment_group_id: groupId,
-    // `amount_bs` y `exchange_rate` son la EQUIVALENCIA del día, no una
-    // afirmación de en qué moneda pagó: el diálogo no lo pregunta y adivinarlo
-    // por el método (transferencia = bolívares) sería falso en un condominio de
-    // Colombia o México. `currency_paid` queda en la moneda de la cuota.
+    // `amount_bs` y `exchange_rate` son la EQUIVALENCIA del día del pago.
     amount_bs: tasa > 0 ? Math.round((abono ?? pendienteDe(inv)) * tasa * 100) / 100 : null,
     currency_paid: inv.currency as string,
     exchange_rate: tasa > 0 ? tasa : null,

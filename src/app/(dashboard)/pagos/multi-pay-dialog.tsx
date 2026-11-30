@@ -1,6 +1,7 @@
 "use client";
 
-import { usd, bs } from "@/lib/format";
+import { usd, bs, tasa as fmtTasa } from "@/lib/format";
+import { todayInTimeZone } from "@/lib/utils";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { PayToBlock } from "@/components/pagos/pay-to-block";
-import { submitPaymentForMultipleInvoices } from "./actions";
+import { submitPaymentForMultipleInvoices, tasaParaFecha } from "./actions";
 import type { BankAccount, Invoice } from "@/types/database";
 
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
@@ -40,6 +41,11 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
   // Abono: pagar solo una parte de UNA cuota (el resto queda pendiente).
   const [abono, setAbono] = useState(false);
   const [montoAbono, setMontoAbono] = useState("");
+  // Fecha real del pago: permite reportar transferencias hechas en días anteriores
+  // usando la tasa BCV vigente de esa fecha.
+  const hoy = todayInTimeZone();
+  const [fechaPago, setFechaPago] = useState(hoy);
+  const [tasaFecha, setTasaFecha] = useState<{ fecha: string; valor: number | null } | null>(null);
 
   useEffect(() => {
     if (target) {
@@ -48,8 +54,21 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
       setSuccess(false);
       setReceiptName("");
       setReference("");
+      setFechaPago(hoy);
+      setTasaFecha(null);
     }
-  }, [target]);
+  }, [target, hoy]);
+
+  useEffect(() => {
+    if (!open || !fechaPago || fechaPago === hoy) return;
+    let vigente = true;
+    tasaParaFecha(fechaPago).then((r) => {
+      if (vigente) setTasaFecha({ fecha: fechaPago, valor: r.tasa });
+    });
+    return () => {
+      vigente = false;
+    };
+  }, [open, fechaPago, hoy]);
 
   function handleClose() {
     setOpen(false);
@@ -59,6 +78,8 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
       setError("");
       setReceiptName("");
       setReference("");
+      setFechaPago(hoy);
+      setTasaFecha(null);
     }, 200);
     if (success) {
       window.location.reload();
@@ -74,7 +95,14 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
   const total = abonoValido ? Math.round(abonoNum * 100) / 100 : totalCuotas;
   const currency = target.invoices[0]?.currency ?? "USD";
   const mixedCurrency = new Set(target.invoices.map((i) => i.currency)).size > 1;
-  const totalBs = rate > 0 ? total * rate : 0;
+  const cargandoTasa = fechaPago !== hoy && tasaFecha?.fecha !== fechaPago;
+  const tasaActiva =
+    fechaPago === hoy
+      ? rate
+      : tasaFecha?.fecha === fechaPago
+        ? (tasaFecha.valor ?? 0)
+        : rate;
+  const totalBs = tasaActiva > 0 ? total * tasaActiva : 0;
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -220,23 +248,55 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
             />
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="method">Método de pago</Label>
-                <select
-                  id="method"
-                  name="method"
-                  className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm"
-                  defaultValue="transfer"
-                >
-                  <option value="transfer">Transferencia bancaria</option>
-                  <option value="mobile_payment">Pago móvil</option>
-                  <option value="zelle">Zelle</option>
-                  <option value="paypal">PayPal</option>
-                  <option value="binance">Binance</option>
-                  <option value="cash">Efectivo</option>
-                  <option value="other">Otro</option>
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-2">
+                  <Label htmlFor="method">Método de pago</Label>
+                  <select
+                    id="method"
+                    name="method"
+                    className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm"
+                    defaultValue="transfer"
+                  >
+                    <option value="transfer">Transferencia bancaria</option>
+                    <option value="mobile_payment">Pago móvil</option>
+                    <option value="zelle">Zelle</option>
+                    <option value="paypal">PayPal</option>
+                    <option value="binance">Binance</option>
+                    <option value="cash">Efectivo</option>
+                    <option value="other">Otro</option>
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="paid_date">Fecha en que pagaste</Label>
+                  <Input
+                    id="paid_date"
+                    name="paid_date"
+                    type="date"
+                    max={hoy}
+                    required
+                    value={fechaPago}
+                    onChange={(e) => {
+                      setFechaPago(e.target.value || hoy);
+                      if (error) setError("");
+                    }}
+                    className="h-11"
+                  />
+                </div>
               </div>
+              {fechaPago !== hoy && (
+                <p className="rounded-lg bg-frost px-3 py-2 text-[12px] text-marine-deep">
+                  {cargandoTasa ? (
+                    "Buscando tasa BCV de esa fecha…"
+                  ) : tasaActiva > 0 ? (
+                    <>
+                      Tasa BCV de esa fecha: <strong>{fmtTasa(tasaActiva)}</strong> Bs/USD · Equivale a{" "}
+                      <strong>{bs(totalBs)}</strong>.
+                    </>
+                  ) : (
+                    `No hay tasa BCV registrada para esa fecha; el pago se registrará en ${currency}.`
+                  )}
+                </p>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="reference">Número de referencia</Label>
                 <Input
