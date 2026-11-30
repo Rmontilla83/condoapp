@@ -70,7 +70,7 @@ export function InvoiceRow({ invoice, rate = 0, selected, onToggle, onPayClick, 
         selectable && selected ? "border-cyan bg-cyan/5" : ""
       }`}
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-center gap-3 min-w-0 flex-1">
         {selectable && (
           <input
@@ -103,7 +103,7 @@ export function InvoiceRow({ invoice, rate = 0, selected, onToggle, onPayClick, 
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <p className="text-sm font-medium truncate">{invoice.description}</p>
+            <p className="text-sm font-medium">{invoice.description}</p>
             {invoice.kind === "extraordinary" && (
               <Badge variant="outline" className="border-ember/50 text-ember bg-ember/5 text-[10px]">
                 EXTRAORDINARIA
@@ -115,19 +115,17 @@ export function InvoiceRow({ invoice, rate = 0, selected, onToggle, onPayClick, 
                 como medianoche UTC y en Venezuela (UTC-4) se mostraba el día anterior. */}
             {invoice.receipt_number != null && (
               <>
-                <a href={`/recibos/${invoice.id}`} className="text-cyan-ink hover:underline">
-                  Recibo {numeroRecibo(invoice.receipt_number)}
-                </a>{" "}
-                ·{" "}
+                <span className="font-mono">{numeroRecibo(invoice.receipt_number)}</span>
+                {" · "}
               </>
             )}
             Vence: {new Date(`${invoice.due_date}T12:00:00Z`).toLocaleDateString("es", { timeZone: "UTC" })}
           </p>
         </div>
       </div>
-      <div className="flex items-center gap-3 shrink-0">
-        <div className="text-right">
-          <p className="text-sm font-bold">{usd(Number(invoice.amount))}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:justify-end sm:gap-3 shrink-0">
+        <div className="sm:text-right">
+          <p className="text-sm font-bold tabular-nums">{usd(Number(invoice.amount))}</p>
           {invoice.abonado != null && invoice.abonado > 0 && invoice.monto_original != null && (
             <p className="text-[11px] text-cyan-ink">
               Resta de {usd(invoice.monto_original)} · abonado {usd(invoice.abonado)}
@@ -137,24 +135,34 @@ export function InvoiceRow({ invoice, rate = 0, selected, onToggle, onPayClick, 
               hoy: al lado va el monto en bolívares congelado del pago, y dos
               cifras distintas en la misma tarjeta solo generan dudas. */}
           {rate > 0 && !isPaid && (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-[11px] text-muted-foreground tabular-nums">
               {bs((Number(invoice.amount) * rate))}
             </p>
           )}
         </div>
-        {inReview ? (
-          <Badge variant="outline" className="border-amber-400 text-amber-800 bg-amber-100">
-            EN REVISIÓN
-          </Badge>
-        ) : isPending && onPayClick ? (
-          <Button size="sm" onClick={onPayClick}>
-            Registrar pago
-          </Button>
-        ) : !isPending ? (
-          <Badge variant="outline" className={config.className}>
-            {config.label}
-          </Badge>
-        ) : null}
+        <div className="flex items-center gap-2">
+          {invoice.receipt_number != null && (
+            <a
+              href={`/recibos/${invoice.id}`}
+              className="inline-flex h-8 items-center rounded-md border border-border bg-background px-3 text-xs font-medium text-marine-deep hover:bg-frost transition-colors"
+            >
+              Ver recibo
+            </a>
+          )}
+          {inReview ? (
+            <Badge variant="outline" className="border-amber-400 text-amber-800 bg-amber-100">
+              EN REVISIÓN
+            </Badge>
+          ) : isPending && onPayClick ? (
+            <Button size="sm" onClick={onPayClick}>
+              Registrar pago
+            </Button>
+          ) : !isPending ? (
+            <Badge variant="outline" className={config.className}>
+              {config.label}
+            </Badge>
+          ) : null}
+        </div>
         </div>
       </div>
 
