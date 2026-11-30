@@ -7,7 +7,7 @@
  *
  * Paleta Atryum V3: marine #1E4D8F, marine-deep #0F2E5A, cyan #2FB4E6,
  * ember #E8732C. Para texto sobre fondo claro se usan las variantes oscuras
- * (#17738F / #B4530F), por el mismo motivo de contraste que en la app.
+ * (#0E6480 / #B4530F), por el mismo motivo de contraste que en la app.
  */
 
 import { monto as fmtMonto } from "@/lib/format";
@@ -63,46 +63,66 @@ export function layout({
   cta,
   pie,
 }: LayoutParams): string {
-  const colorDestacado = destacado?.tono === "alerta" ? "#B4530F" : "#0F2E5A";
-  const bordeDestacado = destacado?.tono === "alerta" ? "#E8732C" : "#D6DEE9";
-  const fondoDestacado = destacado?.tono === "alerta" ? "#FDF1E8" : "#F4F7FB";
+  const esAlerta = destacado?.tono === "alerta";
+  const colorDestacado = esAlerta ? "#B4530F" : "#0F2E5A";
+  const acentoDestacado = esAlerta ? "#E8732C" : "#1E4D8F";
+  const bordeDestacado = esAlerta ? "#F5CBB0" : "#DCE6F2";
+  const fondoDestacado = esAlerta ? "#FDF4EE" : "#F4F8FC";
+  const fondoPill = esAlerta ? "#FDF1E8" : "#E8F6FC";
+  const colorPill = esAlerta ? "#B4530F" : "#0E6480";
 
   return `<!doctype html>
 <html lang="es">
-<body style="margin:0;padding:0;background:#F4F7FB;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F7FB;padding:24px 12px;">
+<body style="margin:0;padding:0;background:#EEF3F9;-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#EEF3F9;padding:28px 12px;">
     <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border:1px solid #D6DEE9;border-radius:14px;overflow:hidden;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border:1px solid #D6E0EC;border-radius:16px;overflow:hidden;box-shadow:0 4px 20px rgba(15,46,90,0.06);">
 
-        <tr><td style="padding:22px 28px 0;">
-          <p style="margin:0;font:700 13px/1 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;letter-spacing:.16em;color:#1E4D8F;">ATRYUM</p>
-          <p style="margin:6px 0 0;font:400 13px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#5D6E86;">${escapar(condominio)}</p>
+        <!-- Franja superior de marca -->
+        <tr><td style="height:4px;background:#2FB4E6;font-size:0;line-height:0;">&nbsp;</td></tr>
+
+        <!-- Encabezado marino -->
+        <tr><td style="background:#0F2E5A;padding:22px 28px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+            <tr>
+              <td valign="middle">
+                <p style="margin:0;font:700 13px/1 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;letter-spacing:.22em;color:#FFFFFF;">ATRYUM</p>
+                <p style="margin:6px 0 0;font:500 15px/1.35 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#C7DDF5;">${escapar(condominio)}</p>
+              </td>
+              <td align="right" valign="middle">
+                <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#2FB4E6;"></span>
+              </td>
+            </tr>
+          </table>
         </td></tr>
 
-        <tr><td style="padding:22px 28px 0;">
-          <p style="margin:0;font:700 11px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#17738F;">${escapar(eyebrow)}</p>
-          <h1 style="margin:10px 0 0;font:700 23px/1.25 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;letter-spacing:-.02em;color:#0F2E5A;">${escapar(titulo)}</h1>
+        <!-- Insignia y título -->
+        <tr><td style="padding:26px 28px 0;">
+          <span style="display:inline-block;background:${fondoPill};color:${colorPill};padding:5px 12px;border-radius:999px;font:700 11px/1.2 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;">${escapar(eyebrow)}</span>
+          <h1 style="margin:14px 0 0;font:700 24px/1.25 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;letter-spacing:-.02em;color:#0F2E5A;">${escapar(titulo)}</h1>
         </td></tr>
 
-        <tr><td style="padding:16px 28px 0;">
+        <!-- Cuerpo -->
+        <tr><td style="padding:14px 28px 0;">
           ${parrafos
             .map(
               (p) =>
-                `<p style="margin:0 0 12px;font:400 15px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#2C3E57;">${escapar(p)}</p>`,
+                `<p style="margin:0 0 12px;font:400 15px/1.65 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#334763;">${escapar(p)}</p>`,
             )
             .join("")}
         </td></tr>
 
+        <!-- Tarjeta destacada (monto / dato clave) -->
         ${
           destacado
-            ? `<tr><td style="padding:6px 28px 0;">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${fondoDestacado};border:1px solid ${bordeDestacado};border-radius:10px;">
-            <tr><td style="padding:14px 16px;">
-              <p style="margin:0;font:700 11px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#5D6E86;">${escapar(destacado.etiqueta)}</p>
-              <p style="margin:6px 0 0;font:700 19px/1.35 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:${colorDestacado};">${escapar(destacado.valor)}</p>
+            ? `<tr><td style="padding:8px 28px 0;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${fondoDestacado};border:1px solid ${bordeDestacado};border-left:4px solid ${acentoDestacado};border-radius:12px;">
+            <tr><td style="padding:18px 20px;">
+              <p style="margin:0;font:700 11px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#5A6D87;">${escapar(destacado.etiqueta)}</p>
+              <p style="margin:8px 0 0;font:700 26px/1.2 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;letter-spacing:-.02em;color:${colorDestacado};">${escapar(destacado.valor)}</p>
               ${
                 destacado.subvalor
-                  ? `<p style="margin:4px 0 0;font:500 14px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#5D6E86;">${escapar(destacado.subvalor)}</p>`
+                  ? `<p style="margin:8px 0 0;padding-top:8px;border-top:1px solid ${bordeDestacado};font:500 14px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#4A5D78;">${escapar(destacado.subvalor)}</p>`
                   : ""
               }
             </td></tr>
@@ -111,22 +131,24 @@ export function layout({
             : ""
         }
 
+        <!-- Botón principal -->
         ${
           cta
-            ? `<tr><td style="padding:22px 28px 0;">
-          <a href="${escapar(cta.href)}" style="display:inline-block;background:#1E4D8F;color:#FFFFFF;text-decoration:none;padding:12px 22px;border-radius:9px;font:600 15px/1 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;">${escapar(cta.texto)}</a>
+            ? `<tr><td style="padding:24px 28px 28px;">
+          <a href="${escapar(cta.href)}" style="display:inline-block;background:#1E4D8F;color:#FFFFFF;text-decoration:none;padding:14px 26px;border-radius:10px;font:600 15px/1 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;letter-spacing:.01em;">${escapar(cta.texto)} &rarr;</a>
         </td></tr>`
-            : ""
+            : `<tr><td style="height:24px;font-size:0;line-height:0;">&nbsp;</td></tr>`
         }
 
-        <tr><td style="padding:24px 28px 26px;">
+        <!-- Pie -->
+        <tr><td style="background:#F7FAFD;border-top:1px solid #E5ECF5;padding:20px 28px 22px;">
           ${
             pie
-              ? `<p style="margin:0 0 12px;font:400 13px/1.55 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#5D6E86;">${escapar(pie)}</p>`
+              ? `<p style="margin:0 0 10px;font:400 13px/1.55 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#5A6D87;">${escapar(pie)}</p>`
               : ""
           }
-          <p style="margin:0;padding-top:14px;border-top:1px solid #EAEEF4;font:400 12px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#5D6E86;">
-            Este correo lo envía Atryum, la plataforma que usa ${escapar(condominio)} para su administración.
+          <p style="margin:0;font:400 12px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#6E8099;">
+            Enviado por <strong style="color:#1E4D8F;">Atryum</strong> para la administración de ${escapar(condominio)} &middot; <a href="${escapar(portalUrl())}" style="color:#17738F;text-decoration:none;">portal.atryum.net</a>
           </p>
         </td></tr>
 
