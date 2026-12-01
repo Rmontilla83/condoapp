@@ -8,6 +8,9 @@ import { registrarEvento } from "@/lib/historial";
 import { ESTADOS_ABIERTOS, pendienteDe } from "@/lib/cuotas";
 import { calcularIntereses } from "@/lib/contabilidad/cobranza";
 import { notificar, perfilesDeUnidad } from "@/lib/notificaciones";
+import { enviarEmail } from "@/lib/email/send";
+import { emailsDeUnidad, marcaDeOrg } from "@/lib/email/recipients";
+import { formatoMonedaCorreo, pagoAprobado } from "@/lib/email/templates";
 import { todayInTimeZone, zonedToISO } from "@/lib/utils";
 import { usd } from "@/lib/format";
 
@@ -174,9 +177,45 @@ export async function registrarPagoRecibido(fd: FormData): Promise<Resultado> {
       resta > 0
         ? `Se aplicó a tus recibos pendientes y ${usd(resta)} quedó como saldo a favor.`
         : "Se aplicó a tus recibos pendientes, empezando por el más antiguo.",
-    enlace: "/pagos",
+    enlace: comprobante ? `/pagos/comprobante/${comprobante}` : "/pagos",
     correo: false,
   });
+
+  // Correo de confirmación con enlace directo al comprobante de pago.
+  try {
+    const [marca, para, { data: uInfo }] = await Promise.all([
+      marcaDeOrg(orgId),
+      emailsDeUnidad(unitId),
+      db.from("units").select("unit_number, block").eq("id", unitId).maybeSingle(),
+    ]);
+    if (para.length > 0) {
+      const etiquetaUnidad = uInfo
+        ? `${uInfo.block ? `${uInfo.block as string} · ` : ""}${uInfo.unit_number as string}`
+        : "tu unidad";
+      const concepto =
+        filas.length === 0
+          ? "pago adelantado (saldo a favor)"
+          : filas.length === 1
+            ? "tu cuota de condominio"
+            : `${filas.length} recibos de condominio`;
+      const plantilla = pagoAprobado({
+        condominio: marca.nombre,
+        logoUrl: marca.logoUrl,
+        concepto,
+        monto: formatoMonedaCorreo(monto, "USD"),
+        unidad: etiquetaUnidad,
+        enlace: comprobante ? `/pagos/comprobante/${comprobante}` : "/pagos",
+      });
+      await enviarEmail({
+        para,
+        asunto: plantilla.asunto,
+        html: plantilla.html,
+        evento: "pago_registrado_admin",
+      });
+    }
+  } catch (e) {
+    console.error("[email] registrarPagoRecibido falló:", e instanceof Error ? e.message : e);
+  }
 
   await registrarEvento({
     orgId,

@@ -302,7 +302,7 @@ export async function approvePayment(transactionId: string) {
 
   // El propietario subía el comprobante y no se enteraba nunca de nada. El
   // correo va después de escribir: si falla, el pago igual quedó aprobado.
-  await notificarPago(tx, profile.organization_id, "aprobado");
+  await notificarPago({ ...tx, id: transactionId }, profile.organization_id, "aprobado");
   // NOTA: si el comprobante cubría varias cuotas (payment_group_id), el admin
   // las aprueba una por una y cada aprobación es un correo. Agrupar la revisión
   // por grupo es el siguiente paso; mientras tanto el asunto lleva el concepto
@@ -315,6 +315,7 @@ export async function approvePayment(transactionId: string) {
 }
 
 type TxParaEmail = {
+  id?: string;
   amount?: unknown;
   currency?: unknown;
   paid_by?: unknown;
@@ -356,7 +357,14 @@ async function notificarPago(
 
     const plantilla =
       tipo === "aprobado"
-        ? pagoAprobado({ condominio: marca.nombre, logoUrl: marca.logoUrl, concepto, monto, unidad: "tu unidad" })
+        ? pagoAprobado({
+            condominio: marca.nombre,
+            logoUrl: marca.logoUrl,
+            concepto,
+            monto,
+            unidad: "tu unidad",
+            enlace: tx.id ? `/pagos/comprobante/${tx.id}` : "/pagos",
+          })
         : pagoRechazado({ condominio: marca.nombre, logoUrl: marca.logoUrl, concepto, monto, motivo: motivo ?? "Sin motivo" });
 
     await enviarEmail({

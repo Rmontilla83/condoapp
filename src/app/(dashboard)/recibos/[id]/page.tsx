@@ -8,6 +8,7 @@ import { bs, tasa, usd } from "@/lib/format";
 import { PAYMENT_METHOD_LABELS } from "@/lib/labels";
 import { todayInTimeZone } from "@/lib/utils";
 import { Dato, Documento } from "@/components/documentos/documento";
+import { EnviarDocumento } from "@/components/documentos/enviar-documento";
 import { nombreDelMes, type CategoriaDeGasto } from "@/lib/cobranza/relacion-gastos";
 
 /**
@@ -36,7 +37,7 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
       .eq("status", "approved")
       .order("paid_at"),
     db.from("credit_notes").select("number, reason, created_at").eq("invoice_id", id).maybeSingle(),
-    db.from("unit_members").select("profiles(full_name)").eq("unit_id", r.unit_id as string).eq("role", "owner").eq("active", true),
+    db.from("unit_members").select("profiles(full_name, phone)").eq("unit_id", r.unit_id as string).eq("role", "owner").eq("active", true),
     db
       .from("charge_groups")
       .select("name, aliquot, charge_group_members(unit_id, weight)")
@@ -45,10 +46,14 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
       .not("aliquot", "is", null),
   ]);
   const u = (Array.isArray(r.units) ? r.units[0] : r.units) as { unit_number: string; block: string | null; aliquot: number | null } | null;
-  const propietarios = (duenos ?? [])
-    .map((d) => ((Array.isArray(d.profiles) ? d.profiles[0] : d.profiles) as { full_name: string | null } | null)?.full_name)
+  const perfilesDuenos = (duenos ?? [])
+    .map((d) => (Array.isArray(d.profiles) ? d.profiles[0] : d.profiles) as { full_name: string | null; phone?: string | null } | null)
+    .filter((p): p is { full_name: string | null; phone?: string | null } => Boolean(p));
+  const propietarios = perfilesDuenos
+    .map((p) => p.full_name)
     .filter(Boolean)
     .join(", ");
+  const telefonoDueno = perfilesDuenos.find((p) => p.phone)?.phone ?? null;
 
   // La relación de gastos que se cobró en este recibo, guardada al emitirlo.
   const { data: relacion } = r.relacion_id
@@ -90,9 +95,19 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
           ? { texto: "Vencido", tono: "alerta" as const }
           : null;
   const apertura = r.kind === "opening";
-  const volver = isAdminRole(profile)
+  const esAdmin = isAdminRole(profile);
+  const volver = esAdmin
     ? { href: `/admin/cuentas/${r.unit_id as string}`, texto: "Cuenta de la unidad" }
     : { href: "/pagos", texto: "Pagos" };
+  const basePortal = process.env.NEXT_PUBLIC_PORTAL_URL ?? "https://portal.atryum.net";
+  const etiquetaUnidad = u ? `${u.block ? `${u.block} · ` : ""}${u.unit_number}` : "tu unidad";
+  const mensajeWa = [
+    `Hola${propietarios ? ` ${propietarios}` : ""}, te compartimos tu recibo de ${membrete.nombre} (${etiquetaUnidad}):`,
+    `• ${r.description as string}`,
+    `• Monto: ${usd(Number(r.amount))} USD${r.amount_bs != null ? ` (${bs(Number(r.amount_bs))})` : ""}`,
+    `• Vence: ${fechaLarga(r.due_date as string)}`,
+    `Ver recibo completo y pagar: ${basePortal}/recibos/${r.id as string}`,
+  ].join("\n");
 
   return (
     <Documento
@@ -101,6 +116,11 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
       numero={apertura ? undefined : numeroRecibo(r.receipt_number as number)}
       fecha={`Emitido el ${fechaLarga(r.created_at as string, membrete.timezone)}`}
       volver={volver}
+      acciones={
+        esAdmin && r.status !== "cancelled" ? (
+          <EnviarDocumento tipo="recibo" id={r.id as string} telefono={telefonoDueno} mensajeWa={mensajeWa} />
+        ) : undefined
+      }
       sello={sello}
       pie={
         apertura

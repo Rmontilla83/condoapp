@@ -10,6 +10,7 @@ import { PAYMENT_METHOD_LABELS } from "@/lib/labels";
 import { todayInTimeZone } from "@/lib/utils";
 import { estadoDeCuenta } from "@/lib/contabilidad/estado-cuenta";
 import { Dato, Documento } from "@/components/documentos/documento";
+import { EnviarDocumento } from "@/components/documentos/enviar-documento";
 
 type Fila = {
   id: string;
@@ -58,11 +59,16 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
   if (!filas.some((f) => f.id === base.id)) filas.push(base);
   filas.sort((a, b) => (a.invoices!.receipt_number ?? 0) - (b.invoices!.receipt_number ?? 0) || a.invoices!.description.localeCompare(b.invoices!.description));
 
-  const [membrete, cuenta, { data: unidad }] = await Promise.all([
+  const [membrete, cuenta, { data: unidad }, { data: telDuenos }] = await Promise.all([
     membreteDe(recibo.organization_id),
     estadoDeCuenta(db, recibo.unit_id),
     db.from("units").select("unit_number, block").eq("id", recibo.unit_id).maybeSingle(),
+    db.from("unit_members").select("profiles(phone)").eq("unit_id", recibo.unit_id).eq("role", "owner").eq("active", true),
   ]);
+  const telefonoDueno =
+    (telDuenos ?? [])
+      .map((d) => ((Array.isArray(d.profiles) ? d.profiles[0] : d.profiles) as { phone?: string | null } | null)?.phone)
+      .find(Boolean) ?? null;
   const hoy = todayInTimeZone(membrete.timezone);
   // Si el pago fue mayor que lo pendiente, el resto quedó como saldo a favor.
   const { data: adelanto } = base.payment_group_id
@@ -76,9 +82,18 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
   const propietarios = (cuenta?.propietarios ?? []).map((p) => p.nombre).filter(Boolean).join(", ");
   const etiquetaUnidad = unidad ? `${unidad.block ? `${unidad.block as string} · ` : ""}${unidad.unit_number as string}` : "—";
   const conceptos = [...filas.map((f) => f.invoices!.description), ...(aFavor > 0 ? ["saldo a favor para el próximo recibo"] : [])].join("; ");
-  const volver = isAdminRole(profile)
+  const esAdmin = isAdminRole(profile);
+  const volver = esAdmin
     ? { href: `/admin/cuentas/${recibo.unit_id}`, texto: "Cuenta de la unidad" }
     : { href: "/pagos", texto: "Pagos" };
+  const basePortal = process.env.NEXT_PUBLIC_PORTAL_URL ?? "https://portal.atryum.net";
+  const mensajeWa = [
+    `Hola${propietarios ? ` ${propietarios}` : ""}, te compartimos tu comprobante de pago de ${membrete.nombre} (${etiquetaUnidad}):`,
+    `• Monto recibido: ${usd(total)} USD${totalBs != null ? ` (${bs(totalBs)})` : ""}`,
+    `• Concepto: ${conceptos}`,
+    `• Fecha: ${fechaLarga(base.paid_at, membrete.timezone)}`,
+    `Ver comprobante: ${basePortal}/pagos/comprobante/${base.id}`,
+  ].join("\n");
 
   return (
     <Documento
@@ -87,6 +102,11 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
       numero={base.id.slice(0, 8).toUpperCase()}
       fecha={`Pago del ${fechaLarga(base.paid_at, membrete.timezone)}`}
       volver={volver}
+      acciones={
+        esAdmin && !anulado ? (
+          <EnviarDocumento tipo="comprobante" id={base.id} telefono={telefonoDueno} mensajeWa={mensajeWa} />
+        ) : undefined
+      }
       sello={anulado ? { texto: "Anulado", tono: "anulado" } : null}
       pie="Este comprobante deja constancia de un pago recibido y aplicado por la administración. Los bolívares se calculan con la tasa oficial del BCV del día del pago."
     >

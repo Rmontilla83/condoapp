@@ -181,7 +181,10 @@ export function pagoAprobado(p: {
   concepto: string;
   monto: string;
   unidad: string;
+  /** Ruta relativa dentro del portal (por defecto /pagos). */
+  enlace?: string;
 }) {
+  const ruta = p.enlace && p.enlace.startsWith("/") ? p.enlace : "/pagos";
   return {
     asunto: `${p.condominio} · Tu pago de ${p.concepto} fue aprobado`,
     html: layout({
@@ -190,11 +193,14 @@ export function pagoAprobado(p: {
       eyebrow: "Pago aprobado",
       titulo: "Listo, tu pago quedó registrado",
       parrafos: [
-        `La administración confirmó el pago de ${p.concepto} correspondiente al ${p.unidad}.`,
-        "Ya puedes descargar tu constancia desde la app, por si la necesitas más adelante.",
+        `La administración confirmó el pago de ${p.concepto} correspondiente a ${p.unidad}.`,
+        "Ya puedes ver y descargar tu comprobante de pago desde la app.",
       ],
-      destacado: { etiqueta: "Monto aprobado", valor: p.monto },
-      cta: { texto: "Ver mis pagos", href: `${portalUrl()}/pagos` },
+      destacado: { etiqueta: "Monto confirmado", valor: p.monto },
+      cta: {
+        texto: p.enlace ? "Ver comprobante de pago" : "Ver mis pagos",
+        href: `${portalUrl()}${ruta}`,
+      },
     }),
   };
 }
@@ -283,7 +289,9 @@ export function cuotaEmitida(p: {
   vencimiento: string;
   /** Equivalente en bolívares a la tasa del día, si el condominio la maneja. */
   equivalenteBs?: string | null;
+  enlace?: string;
 }) {
+  const ruta = p.enlace && p.enlace.startsWith("/") ? p.enlace : "/pagos";
   return {
     // El condominio, monto y vencimiento van en el ASUNTO: mucha gente decide
     // si abre un correo por el asunto, y esos son los datos que importan.
@@ -302,7 +310,7 @@ export function cuotaEmitida(p: {
         valor: p.monto,
         subvalor: p.equivalenteBs ? `Equivalente BCV: ${p.equivalenteBs}` : null,
       },
-      cta: { texto: "Ver y pagar", href: `${portalUrl()}/pagos` },
+      cta: { texto: p.enlace ? "Ver recibo completo" : "Ver y pagar", href: `${portalUrl()}${ruta}` },
     }),
   };
 }
