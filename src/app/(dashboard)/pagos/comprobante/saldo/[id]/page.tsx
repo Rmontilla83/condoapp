@@ -75,26 +75,28 @@ export default async function ComprobanteDeSaldoPage({ params }: { params: Promi
         , por concepto de: pago adelantado, que queda como saldo a favor de la unidad.
       </p>
 
-      <table className="mt-7 w-full text-[14px]">
+      <div className="mt-7 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 print:overflow-visible">
+      <table className="w-full text-[13px] sm:text-[14px]">
         <thead>
           <tr className="border-b border-marine-deep/30 text-left text-[11px] uppercase tracking-[0.06em] text-mute">
-            <th className="py-2 font-medium">Forma de pago</th>
-            <th className="py-2 font-medium">Fecha</th>
-            <th className="py-2 font-medium">Referencia</th>
-            <th className="py-2 text-right font-medium">Monto</th>
-            <th className="py-2 text-right font-medium">Bolívares</th>
+            <th className="py-2 pr-3 font-medium whitespace-nowrap">Forma de pago</th>
+            <th className="py-2 pr-3 font-medium whitespace-nowrap">Fecha</th>
+            <th className="py-2 pr-3 font-medium whitespace-nowrap">Referencia</th>
+            <th className="py-2 pr-3 text-right font-medium whitespace-nowrap">Monto</th>
+            <th className="py-2 text-right font-medium whitespace-nowrap">Bolívares</th>
           </tr>
         </thead>
         <tbody>
           <tr className="border-b border-border">
-            <td className="py-3">{metodo}</td>
-            <td className="py-3">{fechaLarga(fechaPago, membrete.timezone)}</td>
-            <td className="py-3 font-mono text-[13px]">{referencia || "—"}</td>
-            <td className="py-3 text-right tabular-nums">{usd(total)}</td>
-            <td className="py-3 text-right tabular-nums">{c.amount_bs != null ? bs(Number(c.amount_bs)) : "—"}</td>
+            <td className="py-3 pr-3 whitespace-nowrap">{metodo}</td>
+            <td className="py-3 pr-3 whitespace-nowrap">{fechaLarga(fechaPago, membrete.timezone)}</td>
+            <td className="py-3 pr-3 font-mono text-[13px] whitespace-nowrap">{referencia || "—"}</td>
+            <td className="py-3 pr-3 text-right tabular-nums whitespace-nowrap">{usd(total)}</td>
+            <td className="py-3 text-right tabular-nums whitespace-nowrap">{c.amount_bs != null ? bs(Number(c.amount_bs)) : "—"}</td>
           </tr>
         </tbody>
       </table>
+      </div>
       {c.amount_bs != null && c.exchange_rate != null && (
         <p className="mt-2 text-[13px] text-mute">
           Son {bs(Number(c.amount_bs))} a la tasa BCV de {tasa(Number(c.exchange_rate))} Bs por dólar, la del día del pago.
@@ -103,20 +105,22 @@ export default async function ComprobanteDeSaldoPage({ params }: { params: Promi
 
       <section className="mt-8">
         <p className="font-meta text-mute">A QUÉ SE APLICA ESTE PAGO</p>
-        <table className="mt-2 w-full text-[13px]">
+        <div className="mt-2 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 print:overflow-visible">
+        <table className="w-full text-[13px]">
           <tbody>
             <tr className="border-b border-border">
-              <td className="py-2">Saldo a favor: se descuenta del próximo recibo de la unidad</td>
-              <td className="py-2 text-right tabular-nums">{usd(total)}</td>
+              <td className="py-2 pr-3">Saldo a favor: se descuenta del próximo recibo de la unidad</td>
+              <td className="py-2 text-right tabular-nums whitespace-nowrap">{usd(total)}</td>
             </tr>
           </tbody>
           <tfoot>
             <tr>
-              <td className="pt-3 text-right font-meta text-mute">TOTAL PAGADO</td>
-              <td className="pt-3 text-right font-display text-[18px] tabular-nums">{usd(total)}</td>
+              <td className="pt-3 pr-3 text-right font-meta text-mute whitespace-nowrap">TOTAL PAGADO</td>
+              <td className="pt-3 text-right font-display text-[17px] sm:text-[18px] tabular-nums whitespace-nowrap">{usd(total)}</td>
             </tr>
           </tfoot>
         </table>
+        </div>
       </section>
 
       {cuenta && (

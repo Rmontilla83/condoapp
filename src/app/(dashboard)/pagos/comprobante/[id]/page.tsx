@@ -124,26 +124,28 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
         , por concepto de: {conceptos}.
       </p>
 
-      <table className="mt-7 w-full text-[14px]">
+      <div className="mt-7 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 print:overflow-visible">
+      <table className="w-full text-[13px] sm:text-[14px]">
         <thead>
           <tr className="border-b border-marine-deep/30 text-left text-[11px] uppercase tracking-[0.06em] text-mute">
-            <th className="py-2 font-medium">Forma de pago</th>
-            <th className="py-2 font-medium">Fecha</th>
-            <th className="py-2 font-medium">Referencia</th>
-            <th className="py-2 text-right font-medium">Monto</th>
-            <th className="py-2 text-right font-medium">Bolívares</th>
+            <th className="py-2 pr-3 font-medium whitespace-nowrap">Forma de pago</th>
+            <th className="py-2 pr-3 font-medium whitespace-nowrap">Fecha</th>
+            <th className="py-2 pr-3 font-medium whitespace-nowrap">Referencia</th>
+            <th className="py-2 pr-3 text-right font-medium whitespace-nowrap">Monto</th>
+            <th className="py-2 text-right font-medium whitespace-nowrap">Bolívares</th>
           </tr>
         </thead>
         <tbody>
           <tr className="border-b border-border">
-            <td className="py-3">{PAYMENT_METHOD_LABELS[base.payment_method] ?? "Pago"}</td>
-            <td className="py-3">{fechaLarga(base.paid_at, membrete.timezone)}</td>
-            <td className="py-3 font-mono text-[13px]">{base.reference || "—"}</td>
-            <td className="py-3 text-right tabular-nums">{usd(total)}</td>
-            <td className="py-3 text-right tabular-nums">{totalBs != null ? bs(totalBs) : "—"}</td>
+            <td className="py-3 pr-3 whitespace-nowrap">{PAYMENT_METHOD_LABELS[base.payment_method] ?? "Pago"}</td>
+            <td className="py-3 pr-3 whitespace-nowrap">{fechaLarga(base.paid_at, membrete.timezone)}</td>
+            <td className="py-3 pr-3 font-mono text-[13px] whitespace-nowrap">{base.reference || "—"}</td>
+            <td className="py-3 pr-3 text-right tabular-nums whitespace-nowrap">{usd(total)}</td>
+            <td className="py-3 text-right tabular-nums whitespace-nowrap">{totalBs != null ? bs(totalBs) : "—"}</td>
           </tr>
         </tbody>
       </table>
+      </div>
       {totalBs != null && tasaPago != null && (
         <p className="mt-2 text-[13px] text-mute">
           Son {bs(totalBs)} a la tasa BCV de {tasa(tasaPago)} Bs por dólar, la del día del pago.
@@ -152,41 +154,43 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
 
       <section className="mt-8">
         <p className="font-meta text-mute">RECIBOS QUE CUBRE ESTE PAGO</p>
-        <table className="mt-2 w-full text-[13px]">
+        <div className="mt-2 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 print:overflow-visible">
+        <table className="w-full text-[13px]">
           <thead>
             <tr className="border-b border-marine-deep/30 text-left text-[11px] uppercase tracking-[0.06em] text-mute">
-              <th className="py-2 font-medium">Recibo</th>
-              <th className="py-2 font-medium">Concepto</th>
-              <th className="py-2 text-right font-medium">Aplicado</th>
-              <th className="py-2 text-right font-medium">Queda pendiente</th>
+              <th className="py-2 pr-3 font-medium whitespace-nowrap">Recibo</th>
+              <th className="py-2 pr-3 font-medium">Concepto</th>
+              <th className="py-2 pr-3 text-right font-medium whitespace-nowrap">Aplicado</th>
+              <th className="py-2 text-right font-medium whitespace-nowrap">Queda pendiente</th>
             </tr>
           </thead>
           <tbody>
             {filas.map((f) => (
               <tr key={f.id} className="border-b border-border">
-                <td className="py-2 whitespace-nowrap font-mono text-[12px]">{numeroRecibo(f.invoices!.receipt_number)}</td>
-                <td className="py-2">{f.invoices!.description}</td>
-                <td className="py-2 text-right tabular-nums">{usd(Number(f.amount))}</td>
-                <td className="py-2 text-right tabular-nums">{f.invoices!.status === "cancelled" ? "—" : usd(pendienteDe(f.invoices!))}</td>
+                <td className="py-2 pr-3 whitespace-nowrap font-mono text-[12px]">{numeroRecibo(f.invoices!.receipt_number)}</td>
+                <td className="py-2 pr-3 min-w-[160px]">{f.invoices!.description}</td>
+                <td className="py-2 pr-3 text-right tabular-nums whitespace-nowrap">{usd(Number(f.amount))}</td>
+                <td className="py-2 text-right tabular-nums whitespace-nowrap">{f.invoices!.status === "cancelled" ? "—" : usd(pendienteDe(f.invoices!))}</td>
               </tr>
             ))}
             {aFavor > 0 && (
               <tr className="border-b border-border">
-                <td className="py-2 whitespace-nowrap font-mono text-[12px]">Saldo a favor</td>
-                <td className="py-2">Se descuenta del próximo recibo de la unidad</td>
-                <td className="py-2 text-right tabular-nums">{usd(aFavor)}</td>
-                <td className="py-2 text-right tabular-nums">—</td>
+                <td className="py-2 pr-3 whitespace-nowrap font-mono text-[12px]">Saldo a favor</td>
+                <td className="py-2 pr-3 min-w-[160px]">Se descuenta del próximo recibo de la unidad</td>
+                <td className="py-2 pr-3 text-right tabular-nums whitespace-nowrap">{usd(aFavor)}</td>
+                <td className="py-2 text-right tabular-nums whitespace-nowrap">—</td>
               </tr>
             )}
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={2} className="pt-3 text-right font-meta text-mute">TOTAL PAGADO</td>
-              <td className="pt-3 text-right font-display text-[18px] tabular-nums">{usd(total)}</td>
+              <td colSpan={2} className="pt-3 pr-3 text-right font-meta text-mute whitespace-nowrap">TOTAL PAGADO</td>
+              <td className="pt-3 pr-3 text-right font-display text-[17px] sm:text-[18px] tabular-nums whitespace-nowrap">{usd(total)}</td>
               <td />
             </tr>
           </tfoot>
         </table>
+        </div>
       </section>
 
       {anulado ? (

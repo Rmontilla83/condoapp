@@ -128,7 +128,7 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
           : "Conforme al artículo 14 de la Ley de Propiedad Horizontal, la liquidación de gastos de condominio tiene fuerza ejecutiva. Este recibo no admite enmiendas: si hubo un error, se anula con una nota de crédito."
       }
     >
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-4">
         <Dato etiqueta="UNIDAD">{u ? `${u.block ? `${u.block} · ` : ""}${u.unit_number}` : "—"}</Dato>
         <Dato etiqueta="PROPIETARIO">{propietarios || "—"}</Dato>
         {u?.aliquot != null && (
@@ -146,16 +146,17 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
         <Dato etiqueta="MONEDA">{r.currency as string}</Dato>
       </dl>
 
-      <table className="mt-7 w-full text-[14px]">
+      <div className="mt-7 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 print:overflow-visible">
+      <table className="w-full text-[13.5px] sm:text-[14px]">
         <thead>
           <tr className="border-b border-marine-deep/30 text-left text-[11px] uppercase tracking-[0.06em] text-mute">
-            <th className="py-2 font-medium">Concepto</th>
-            <th className="py-2 text-right font-medium">Monto</th>
+            <th className="py-2 pr-3 font-medium">Concepto</th>
+            <th className="py-2 text-right font-medium whitespace-nowrap">Monto</th>
           </tr>
         </thead>
         <tbody>
           <tr className="border-b border-border">
-            <td className="py-3">
+            <td className="py-3 pr-3">
               {r.description as string}
               {Number(r.reserve_amount ?? 0) > 0 && (
                 <span className="block text-[12px] text-mute">Incluye {usd(Number(r.reserve_amount))} para el fondo de reserva</span>
@@ -164,22 +165,23 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
                 <span className="block text-[12px] text-mute">Incluye {usd(Number(r.contingency_amount))} para el fondo de contingencia</span>
               )}
             </td>
-            <td className="py-3 text-right tabular-nums">{usd(Number(r.amount))}</td>
+            <td className="py-3 text-right tabular-nums whitespace-nowrap">{usd(Number(r.amount))}</td>
           </tr>
         </tbody>
         <tfoot>
           <tr>
-            <td className="pt-3 text-right font-meta text-mute">TOTAL DEL RECIBO</td>
-            <td className="pt-3 text-right font-display text-[20px] tabular-nums">{usd(Number(r.amount))}</td>
+            <td className="pt-3 pr-3 text-right font-meta text-mute">TOTAL DEL RECIBO</td>
+            <td className="pt-3 text-right font-display text-[19px] sm:text-[20px] tabular-nums whitespace-nowrap">{usd(Number(r.amount))}</td>
           </tr>
           {r.exchange_rate != null && r.amount_bs != null && (
             <tr>
-              <td className="pt-1 text-right text-[12px] text-mute">Equivalente a la tasa BCV de emisión ({tasa(Number(r.exchange_rate))})</td>
-              <td className="pt-1 text-right text-[13px] tabular-nums text-mute">{bs(Number(r.amount_bs))}</td>
+              <td className="pt-1 pr-3 text-right text-[12px] text-mute">Equivalente a la tasa BCV de emisión ({tasa(Number(r.exchange_rate))})</td>
+              <td className="pt-1 text-right text-[13px] tabular-nums text-mute whitespace-nowrap">{bs(Number(r.amount_bs))}</td>
             </tr>
           )}
         </tfoot>
       </table>
+      </div>
 
       {relacion && categorias.length > 0 && (
         <section className="mt-8">
@@ -187,79 +189,82 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
           <p className="mt-1 text-[12px] text-mute">
             Cada gasto del mes y la parte que le corresponde a esta unidad ({(parte * 100).toLocaleString("es-VE", { maximumFractionDigits: 4 })} % del total).
           </p>
-          <table className="mt-3 w-full text-[12.5px]">
+          <div className="mt-3 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 print:overflow-visible">
+          <table className="w-full text-[12px] sm:text-[12.5px]">
             <thead>
-              <tr className="border-b border-marine-deep/30 text-left text-[11px] uppercase tracking-[0.06em] text-mute">
-                <th className="py-2 font-medium">Descripción del gasto</th>
-                <th className="py-2 text-right font-medium">Monto</th>
-                <th className="py-2 pl-4 text-right font-medium">Su cuota</th>
+              <tr className="border-b border-marine-deep/30 text-left text-[10.5px] sm:text-[11px] uppercase tracking-[0.06em] text-mute">
+                <th className="py-2 pr-2 font-medium">Descripción del gasto</th>
+                <th className="py-2 text-right font-medium whitespace-nowrap">Monto</th>
+                <th className="py-2 pl-2.5 sm:pl-4 text-right font-medium whitespace-nowrap">Su cuota</th>
               </tr>
             </thead>
             {categorias.map((c, i) => (
               <tbody key={i}>
                 {/* La categoría puede partirse entre hojas; su título no se queda solo al pie. */}
                 <tr className="break-after-avoid border-b border-border bg-frost/60 font-semibold">
-                  <td className="px-2 py-1.5">{c.nombre}</td>
-                  <td className="py-1.5 text-right tabular-nums">{usd(c.total)}</td>
-                  <td className="py-1.5 pl-4 pr-2 text-right tabular-nums">{usd(r2(c.total * parte))}</td>
+                  <td className="px-1.5 sm:px-2 py-1.5">{c.nombre}</td>
+                  <td className="py-1.5 text-right tabular-nums whitespace-nowrap">{usd(c.total)}</td>
+                  <td className="py-1.5 pl-2.5 sm:pl-4 pr-1.5 sm:pr-2 text-right tabular-nums whitespace-nowrap">{usd(r2(c.total * parte))}</td>
                 </tr>
                 {c.lineas.map((l, j) => (
                   <tr key={j} className="border-b border-border/60">
-                    <td className="py-1 pl-5 pr-2">
+                    <td className="py-1 pl-2.5 sm:pl-5 pr-2">
                       {l.proveedor ? `${l.proveedor}: ` : ""}
                       {l.descripcion}
                     </td>
-                    <td className="py-1 text-right tabular-nums">{usd(l.monto)}</td>
-                    <td className="py-1 pl-4 pr-2 text-right tabular-nums">{usd(r2(l.monto * parte))}</td>
+                    <td className="py-1 text-right tabular-nums whitespace-nowrap">{usd(l.monto)}</td>
+                    <td className="py-1 pl-2.5 sm:pl-4 pr-1.5 sm:pr-2 text-right tabular-nums whitespace-nowrap">{usd(r2(l.monto * parte))}</td>
                   </tr>
                 ))}
               </tbody>
             ))}
             <tfoot>
               <tr className="border-t border-marine-deep/30">
-                <td className="py-1.5 font-medium">Total de gastos del mes</td>
-                <td className="py-1.5 text-right tabular-nums">{usd(totalGastos)}</td>
-                <td className="py-1.5 pl-4 pr-2 text-right tabular-nums">{usd(base)}</td>
+                <td className="py-1.5 pr-2 font-medium">Total de gastos del mes</td>
+                <td className="py-1.5 text-right tabular-nums whitespace-nowrap">{usd(totalGastos)}</td>
+                <td className="py-1.5 pl-2.5 sm:pl-4 pr-1.5 sm:pr-2 text-right tabular-nums whitespace-nowrap">{usd(base)}</td>
               </tr>
               {Number(r.reserve_amount ?? 0) > 0 && (
                 <tr>
-                  <td className="py-1">Fondo de reserva ({pct(Number(relacion.reserve_pct))})</td>
-                  <td className="py-1 text-right tabular-nums">{usd(r2((totalGastos * Number(relacion.reserve_pct)) / 100))}</td>
-                  <td className="py-1 pl-4 pr-2 text-right tabular-nums">{usd(Number(r.reserve_amount))}</td>
+                  <td className="py-1 pr-2">Fondo de reserva ({pct(Number(relacion.reserve_pct))})</td>
+                  <td className="py-1 text-right tabular-nums whitespace-nowrap">{usd(r2((totalGastos * Number(relacion.reserve_pct)) / 100))}</td>
+                  <td className="py-1 pl-2.5 sm:pl-4 pr-1.5 sm:pr-2 text-right tabular-nums whitespace-nowrap">{usd(Number(r.reserve_amount))}</td>
                 </tr>
               )}
               {Number(r.contingency_amount ?? 0) > 0 && (
                 <tr>
-                  <td className="py-1">Fondo de contingencia ({pct(Number(relacion.contingency_pct))})</td>
-                  <td className="py-1 text-right tabular-nums">{usd(r2((totalGastos * Number(relacion.contingency_pct)) / 100))}</td>
-                  <td className="py-1 pl-4 pr-2 text-right tabular-nums">{usd(Number(r.contingency_amount))}</td>
+                  <td className="py-1 pr-2">Fondo de contingencia ({pct(Number(relacion.contingency_pct))})</td>
+                  <td className="py-1 text-right tabular-nums whitespace-nowrap">{usd(r2((totalGastos * Number(relacion.contingency_pct)) / 100))}</td>
+                  <td className="py-1 pl-2.5 sm:pl-4 pr-1.5 sm:pr-2 text-right tabular-nums whitespace-nowrap">{usd(Number(r.contingency_amount))}</td>
                 </tr>
               )}
               <tr className="border-t border-marine-deep/30 font-semibold">
-                <td className="py-1.5">Total de gastos comunes</td>
-                <td className="py-1.5 text-right tabular-nums">
+                <td className="py-1.5 pr-2">Total de gastos comunes</td>
+                <td className="py-1.5 text-right tabular-nums whitespace-nowrap">
                   {usd(r2(totalGastos * (1 + (Number(r.reserve_amount ?? 0) > 0 ? Number(relacion.reserve_pct) : 0) / 100 + (Number(r.contingency_amount ?? 0) > 0 ? Number(relacion.contingency_pct) : 0) / 100)))}
                 </td>
-                <td className="py-1.5 pl-4 pr-2 text-right tabular-nums">{usd(Number(r.amount))}</td>
+                <td className="py-1.5 pl-2.5 sm:pl-4 pr-1.5 sm:pr-2 text-right tabular-nums whitespace-nowrap">{usd(Number(r.amount))}</td>
               </tr>
             </tfoot>
           </table>
+          </div>
         </section>
       )}
 
       {(pagos ?? []).length > 0 && (
         <section className="mt-8">
           <p className="font-meta text-mute">PAGOS APLICADOS</p>
-          <table className="mt-2 w-full text-[13px]">
+          <div className="mt-2 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 print:overflow-visible">
+          <table className="w-full text-[13px]">
             <tbody>
               {(pagos ?? []).map((p, i) => (
                 <tr key={i} className="border-b border-border">
-                  <td className="py-2">{fechaLarga(p.paid_at as string, membrete.timezone)}</td>
-                  <td className="py-2">
+                  <td className="py-2 pr-2 whitespace-nowrap">{fechaLarga(p.paid_at as string, membrete.timezone)}</td>
+                  <td className="py-2 pr-2">
                     {PAYMENT_METHOD_LABELS[p.payment_method as string] ?? "Pago"}
                     {p.reference && p.payment_method !== "credit" ? ` · Ref. ${p.reference as string}` : ""}
                   </td>
-                  <td className="py-2 text-right tabular-nums">
+                  <td className="py-2 text-right tabular-nums whitespace-nowrap">
                     {usd(Number(p.amount))}
                     {p.amount_bs != null && p.payment_method !== "credit" && (
                       <span className="block text-[11px] text-mute">
@@ -268,7 +273,7 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
                       </span>
                     )}
                   </td>
-                  <td className="py-2 pl-3 text-right print:hidden">
+                  <td className="py-2 pl-3 text-right whitespace-nowrap print:hidden">
                     {p.payment_method !== "credit" && (
                       <a href={`/pagos/comprobante/${p.id as string}`} className="text-[12px] font-medium text-cyan-ink hover:underline">
                         Comprobante
@@ -279,6 +284,7 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
               ))}
             </tbody>
           </table>
+          </div>
         </section>
       )}
 
