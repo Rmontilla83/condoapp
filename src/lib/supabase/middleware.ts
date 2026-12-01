@@ -44,15 +44,20 @@ export async function updateSession(request: NextRequest) {
     request.nextUrl.pathname !== "/privacidad" &&
     request.nextUrl.pathname !== "/"
   ) {
+    const destino = `${request.nextUrl.pathname}${request.nextUrl.search}`;
     const url = request.nextUrl.clone();
     url.pathname = "/login";
+    url.search = "";
+    if (destino && destino !== "/" && destino !== "/dashboard") {
+      url.searchParams.set("next", destino);
+    }
     return NextResponse.redirect(url);
   }
 
   if (user && request.nextUrl.pathname === "/login") {
-    const url = request.nextUrl.clone();
-    url.pathname = "/dashboard";
-    return NextResponse.redirect(url);
+    const next = request.nextUrl.searchParams.get("next");
+    const destino = next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
+    return NextResponse.redirect(new URL(destino, request.url));
   }
 
   return supabaseResponse;

@@ -12,6 +12,11 @@ export default function ConfirmPage() {
   const router = useRouter();
   const processingRef = useRef(false);
 
+  const getDestino = () => {
+    const next = new URLSearchParams(window.location.search).get("next");
+    return next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
+  };
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const token_hash = params.get("token_hash");
@@ -25,7 +30,7 @@ export default function ConfirmPage() {
     const supabase = createClient();
     supabase.auth.getSession().then(({ data }) => {
       if (data.session) {
-        router.push("/dashboard");
+        router.push(getDestino());
       } else {
         setStatus("error");
         setErrorMsg("Link inválido. Solicita un nuevo enlace desde la página de login.");
@@ -47,7 +52,8 @@ export default function ConfirmPage() {
 
     const goToDashboard = () => {
       setStatus("success");
-      setTimeout(() => router.push("/dashboard"), 400);
+      const destino = getDestino();
+      setTimeout(() => router.push(destino), 400);
     };
 
     const sessionIsAlive = async () => {

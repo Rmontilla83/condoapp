@@ -59,12 +59,23 @@ export default function LoginPage() {
     return () => clearTimeout(t);
   }, [cooldown]);
 
+  function getNextPath() {
+    if (typeof window === "undefined") return "/dashboard";
+    const next = new URLSearchParams(window.location.search).get("next");
+    return next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
+  }
+
   async function sendCode(targetEmail: string) {
     const supabase = createClient();
+    const next = getNextPath();
+    const redirectUrl =
+      next !== "/dashboard"
+        ? `${window.location.origin}/auth/confirm?next=${encodeURIComponent(next)}`
+        : `${window.location.origin}/auth/confirm`;
     const { error: sendError } = await supabase.auth.signInWithOtp({
       email: targetEmail,
       options: {
-        emailRedirectTo: `${window.location.origin}/auth/confirm`,
+        emailRedirectTo: redirectUrl,
       },
     });
     return sendError;
@@ -100,7 +111,7 @@ export default function LoginPage() {
     }
     localStorage.setItem(LAST_EMAIL_KEY, correo);
     setStage("success");
-    router.push("/dashboard");
+    router.push(getNextPath());
   }
 
   async function handleRequest(e: React.FormEvent) {
@@ -169,7 +180,7 @@ export default function LoginPage() {
 
       localStorage.setItem(LAST_EMAIL_KEY, email);
       setStage("success");
-      router.push("/dashboard");
+      router.push(getNextPath());
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Error desconocido";
       setError(`No se pudo verificar: ${msg}`);

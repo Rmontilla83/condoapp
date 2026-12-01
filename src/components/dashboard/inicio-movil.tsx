@@ -17,7 +17,7 @@ import { CaraConserje, NOMBRE_CONSERJE } from "@/components/conserje/cara";
 export interface AccionInicio {
   href: string;
   texto: string;
-  icono: "pagar" | "averia" | "visita" | "reservar" | "avisos";
+  icono: "pagar" | "recibo" | "averia" | "visita" | "reservar" | "avisos";
   principal?: boolean;
   /** Un número pequeño al lado: avisos sin leer, por ejemplo. */
   cuenta?: number;
@@ -27,6 +27,7 @@ export interface AccionInicio {
 
 const ICONOS: Record<AccionInicio["icono"], string> = {
   pagar: "M3 8.5h18M3 9.5h18M6.5 15h5M4.5 5h15A1.5 1.5 0 0 1 21 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-11A1.5 1.5 0 0 1 4.5 5Z",
+  recibo: "M6 3.5h9l4 4V20.5H6a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 6 3.5ZM14.5 3.5V8H19M8.5 12h7M8.5 15.5h5",
   averia: "M14.5 6.5a4 4 0 0 0-5.3 5.1L3.5 17.3a1.6 1.6 0 0 0 2.2 2.2l5.7-5.7a4 4 0 0 0 5.1-5.3l-2.4 2.4-2-.5-.5-2 2.4-2.4Z",
   visita: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM17.5 14H20M14 20v-1",
   reservar: "M7 3v3M17 3v3M4 9h16M5.5 5h13A1.5 1.5 0 0 1 20 6.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5Z",

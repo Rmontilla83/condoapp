@@ -79,12 +79,29 @@ export default async function DashboardPage() {
     .map((m) => m.unit_id);
   const saldos = await saldosPorUnidad(await createClient(), unidadesConCuotas);
   const saldoAFavor = [...saldos.values()].reduce((s, v) => s + Math.max(v, 0), 0);
-  const { data: paquetes } = await (await createClient())
+  const supabase = await createClient();
+  const { data: paquetes } = await supabase
     .from("packages")
     .select("id, description, received_at")
     .in("unit_id", ctx.memberships.map((m) => m.unit_id))
     .eq("status", "waiting")
     .order("received_at", { ascending: false });
+
+  // Acceso directo al recibo más relevante desde la primera pantalla:
+  // si tiene cuota por pagar, esa; si tiene una en revisión, esa; si está al día, su último recibo.
+  let reciboDestacadoId: string | null = proxima?.id ?? inReviewInvoices[0]?.id ?? null;
+  if (!reciboDestacadoId && ctx.canSeeFee && unidadesConCuotas.length > 0) {
+    const { data: ultimo } = await supabase
+      .from("invoices")
+      .select("id")
+      .in("unit_id", unidadesConCuotas)
+      .neq("status", "cancelled")
+      .order("due_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    reciboDestacadoId = (ultimo?.id as string | undefined) ?? null;
+  }
 
   // ── El inicio en el teléfono: lo que Atri dice al entrar y sus botones ──
   const primerNombre = (ctx.profile.full_name || "").trim().split(/\s+/)[0] || "";
@@ -113,6 +130,9 @@ export default async function DashboardPage() {
     ctx.canSeeFee && actionableTotal > 0
       ? { href: "/pagos", texto: `Pagar ${usd(actionableTotal)}`, icono: "pagar", principal: true }
       : { href: "/pagos", texto: "Ver mis pagos", icono: "pagar" },
+    ...(ctx.canSeeFee && reciboDestacadoId
+      ? [{ href: `/recibos/${reciboDestacadoId}`, texto: "Ver mi recibo", icono: "recibo" as const }]
+      : []),
     { href: "/mantenimiento", texto: "Reportar una avería", icono: "averia" },
     { href: "/visitantes", texto: "Invitar una visita (QR)", icono: "visita", deshabilitado: "En construcción" },
     { href: "/reservas", texto: "Reservar un área", icono: "reservar" },
@@ -196,13 +216,23 @@ export default async function DashboardPage() {
                 </p>
               )}
             </div>
-            <SmartPayButton
-              actionable={actionableInvoices}
-              inReview={inReviewInvoices}
-              rate={ctx.rate.rate}
-              canSeeFee={ctx.canSeeFee}
-              bankAccounts={bankAccounts}
-            />
+            <div className="flex shrink-0 flex-col items-end gap-2">
+              <SmartPayButton
+                actionable={actionableInvoices}
+                inReview={inReviewInvoices}
+                rate={ctx.rate.rate}
+                canSeeFee={ctx.canSeeFee}
+                bankAccounts={bankAccounts}
+              />
+              {reciboDestacadoId && (
+                <Link
+                  href={`/recibos/${reciboDestacadoId}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-frost/60 px-3 py-1.5 text-[13px] font-medium text-marine-deep transition-colors hover:border-marine/30 hover:bg-frost"
+                >
+                  Ver recibo
+                </Link>
+              )}
+            </div>
           </div>
         </div>
       )}

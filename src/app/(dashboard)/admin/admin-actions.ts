@@ -408,11 +408,17 @@ export async function generateMonthlyInvoices(formData: FormData) {
     [...new Set((insertadas ?? []).map((i) => i.unit_id as string))],
     profile!.id,
   );
-  let aAvisar = aEmitir;
+  const idPorUnidad = new Map<string, string>(
+    (insertadas ?? []).map((i) => [i.unit_id as string, i.id as string]),
+  );
+  let aAvisar: Array<(typeof aEmitir)[number] & { id?: string }> = aEmitir.map((i) => ({
+    ...i,
+    id: idPorUnidad.get(i.unit_id),
+  }));
   if (conSaldo > 0 && idsInsertados.length) {
     const { data: actuales } = await supabase
       .from("invoices")
-      .select("unit_id, description, currency, amount, paid_amount, amount_bs, exchange_rate, status")
+      .select("id, unit_id, description, currency, amount, paid_amount, amount_bs, exchange_rate, status")
       .in("id", idsInsertados);
     // Las cubiertas del todo con saldo no se avisan; las abonadas, por lo que falta.
     aAvisar = (actuales ?? [])
@@ -420,8 +426,8 @@ export async function generateMonthlyInvoices(formData: FormData) {
       .map((i) => {
         const falta = pendienteDe(i);
         const tasa = Number(i.exchange_rate ?? 0);
-        return { ...aEmitir[0], ...i, amount: falta, amount_bs: tasa > 0 ? Math.round(falta * tasa * 100) / 100 : i.amount_bs };
-      }) as typeof aEmitir;
+        return { ...aEmitir[0], ...i, id: i.id as string, amount: falta, amount_bs: tasa > 0 ? Math.round(falta * tasa * 100) / 100 : i.amount_bs };
+      }) as Array<(typeof aEmitir)[number] & { id?: string }>;
   }
 
   // Aviso de cuota nueva. Es el evento de MÁS volumen (una por unidad), así que
@@ -459,6 +465,7 @@ export async function generateMonthlyInvoices(formData: FormData) {
           inv.amount_bs && Number(inv.amount_bs) > 0
             ? formatoBsCorreo(inv.amount_bs)
             : null,
+        enlace: inv.id ? `/recibos/${inv.id}` : undefined,
       });
       return (porUnidad.get(inv.unit_id) ?? []).map((para) => ({
         para,
