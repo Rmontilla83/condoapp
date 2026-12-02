@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentProfile } from "@/lib/queries";
-import { requireAdmin } from "@/lib/permissions";
+import { requireAdmin, type Permiso } from "@/lib/permissions";
 import { registrarEvento } from "@/lib/historial";
 import { ESTADOS_ABIERTOS, pendienteDe } from "@/lib/cuotas";
 import { calcularIntereses } from "@/lib/contabilidad/cobranza";
@@ -18,9 +18,9 @@ type Resultado = { error: string } | { success: true; mensaje?: string; comproba
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-async function admin() {
+async function admin(permiso: Permiso = "administrar") {
   const profile = await getCurrentProfile();
-  const guard = requireAdmin(profile);
+  const guard = requireAdmin(profile, permiso);
   if (guard) return { guard };
   const db = createAdminClient();
   const { data: org } = await db
@@ -68,7 +68,7 @@ function refrescar(unitId?: string) {
  * antiguos primero; lo que sobre queda como saldo a favor. Entra aprobado.
  */
 export async function registrarPagoRecibido(fd: FormData): Promise<Resultado> {
-  const a = await admin();
+  const a = await admin("aprobar_pagos");
   if ("guard" in a) return a.guard!;
   const { db, orgId, profile, tz } = a;
 
@@ -237,7 +237,7 @@ export async function registrarPagoRecibido(fd: FormData): Promise<Resultado> {
 
 /** La tasa BCV de una fecha, para mostrar la equivalencia antes de registrar. */
 export async function tasaDelDia(fecha: string): Promise<{ tasa: number | null }> {
-  const a = await admin();
+  const a = await admin("aprobar_pagos");
   if ("guard" in a || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return { tasa: null };
   return { tasa: await tasaEn(a.db, a.orgId, fecha) };
 }

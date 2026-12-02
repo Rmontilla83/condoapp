@@ -17,7 +17,7 @@ export async function enviarReciboPorCorreo(
   invoiceId: string,
 ): Promise<{ error: string } | { ok: true; enviados: number }> {
   const profile = await getCurrentProfile();
-  const guard = requireAdmin(profile);
+  const guard = requireAdmin(profile, "aprobar_pagos");
   if (guard) return guard;
   if (!correosActivos()) return { error: CORREOS_APAGADOS };
 
@@ -76,7 +76,7 @@ export async function enviarComprobantePorCorreo(
   txId: string,
 ): Promise<{ error: string } | { ok: true; enviados: number }> {
   const profile = await getCurrentProfile();
-  const guard = requireAdmin(profile);
+  const guard = requireAdmin(profile, "aprobar_pagos");
   if (guard) return guard;
   if (!correosActivos()) return { error: CORREOS_APAGADOS };
 

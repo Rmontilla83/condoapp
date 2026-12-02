@@ -247,7 +247,7 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
 
 export async function approvePayment(transactionId: string) {
   const profile = await getCurrentProfile();
-  if (!profile?.organization_id || !puede(profile, "administrar")) {
+  if (!profile?.organization_id || !puede(profile, "aprobar_pagos")) {
     return { error: "No autorizado" };
   }
 
@@ -391,7 +391,7 @@ async function notificarPago(
 
 export async function rejectPayment(transactionId: string, reason: string) {
   const profile = await getCurrentProfile();
-  if (!profile?.organization_id || !puede(profile, "administrar")) {
+  if (!profile?.organization_id || !puede(profile, "aprobar_pagos")) {
     return { error: "No autorizado" };
   }
 

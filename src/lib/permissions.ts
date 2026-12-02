@@ -33,21 +33,23 @@ export const FUNCIONES: Record<FuncionAdmin, { nombre: string; resumen: string }
   completa: { nombre: "Administración completa", resumen: "Hace todo, sin separación de tareas." },
   administradora: { nombre: "Administradora", resumen: "Opera el condominio. No aprueba lo que le toca a la Junta." },
   junta: { nombre: "Junta de Condominio", resumen: "Ve todo y aprueba el presupuesto, los documentos y el censo." },
-  asistente: { nombre: "Asistente administrativo", resumen: "Carga gastos, ingresos y documentos. No aprueba." },
+  asistente: { nombre: "Asistente administrativo", resumen: "Carga gastos, ingresos y documentos; aprueba y registra pagos." },
   contador: { nombre: "Contador", resumen: "Solo lectura." },
 };
 
 /**
  *   cargar          registrar gastos e ingresos, subir documentos, atender reportes.
- *   administrar     cobrar, emitir, anular, unidades, alícuotas y configuración.
+ *   aprobar_pagos   aprobar o rechazar pagos, registrar pagos recibidos y reenviar comprobantes.
+ *   administrar     emitir y anular recibos, convenios, intereses, unidades, alícuotas y configuración.
  *   aprobar_junta   aprobar el presupuesto, publicar documentos y aprobar el censo.
  *   comunicar       publicar comunicados.
  *   decidir         crear y cerrar consultas y asambleas; llevar las tareas de la Junta.
  */
-export type Permiso = "cargar" | "administrar" | "aprobar_junta" | "comunicar" | "decidir";
+export type Permiso = "cargar" | "aprobar_pagos" | "administrar" | "aprobar_junta" | "comunicar" | "decidir";
 
 const MATRIZ: Record<Permiso, FuncionAdmin[]> = {
   cargar: ["completa", "administradora", "asistente"],
+  aprobar_pagos: ["completa", "administradora", "asistente"],
   administrar: ["completa", "administradora"],
   aprobar_junta: ["completa", "junta"],
   comunicar: ["completa", "administradora", "junta", "asistente"],
