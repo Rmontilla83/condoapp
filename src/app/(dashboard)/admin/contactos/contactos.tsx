@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { planillaCsv } from "@/lib/contactos";
 import { enlaceWhatsApp } from "@/lib/servicios";
-import { invitarPropietarios, procesarPlanilla, type ResultadoFila } from "./actions";
+import { actualizarContacto, invitarPropietarios, procesarPlanilla, type ResultadoFila } from "./actions";
 
 interface Propietario {
   unitId: string;
@@ -45,6 +45,15 @@ export function Contactos({ propietarios, condominio }: { propietarios: Propieta
   const [revision, setRevision] = useState<ResultadoFila[] | null>(null);
   const [aviso, setAviso] = useState<{ ok: boolean; msg: string } | null>(null);
   const [filtro, setFiltro] = useState<Filtro>("todos");
+  const [busqueda, setBusqueda] = useState("");
+  const [editando, setEditando] = useState<{
+    key: string;
+    profileId: string;
+    nombre: string;
+    correo: string;
+    telefono: string;
+    error?: string | null;
+  } | null>(null);
   const [pending, start] = useTransition();
 
   const conteo = useMemo(() => {
@@ -53,7 +62,33 @@ export function Contactos({ propietarios, condominio }: { propietarios: Propieta
     return c;
   }, [propietarios]);
   const conTelefono = propietarios.filter((p) => p.telefono).length;
-  const visibles = propietarios.filter((p) => filtro === "todos" || estadoDe(p) === filtro);
+  const q = busqueda.trim().toLowerCase();
+  const visibles = propietarios.filter((p) => {
+    if (filtro !== "todos" && estadoDe(p) !== filtro) return false;
+    if (!q) return true;
+    const textoFila = `${p.torre} ${p.unidad} ${p.nombre} ${p.correo} ${p.telefono ?? ""}`.toLowerCase();
+    return textoFila.includes(q);
+  });
+
+  function guardarEdicion() {
+    if (!editando) return;
+    start(async () => {
+      setAviso(null);
+      const r = await actualizarContacto({
+        profileId: editando.profileId,
+        nombre: editando.nombre,
+        correo: editando.correo,
+        telefono: editando.telefono,
+      });
+      if ("error" in r) {
+        setEditando((prev) => (prev ? { ...prev, error: r.error } : null));
+        return;
+      }
+      setEditando(null);
+      setAviso({ ok: true, msg: "Contacto actualizado." });
+      setTimeout(() => window.location.reload(), 600);
+    });
+  }
   const porAplicar = revision?.filter((r) => r.estado === "cambia").length ?? 0;
   const conError = revision?.filter((r) => r.estado === "error").length ?? 0;
 
@@ -261,43 +296,75 @@ export function Contactos({ propietarios, condominio }: { propietarios: Propieta
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
-          {FILTROS.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setFiltro(f.id)}
-              className={`rounded-full px-3 py-1 text-[12px] ${filtro === f.id ? "bg-marine-deep text-frost" : "border border-border text-marine-deep/70"}`}
-            >
-              {f.label} · {conteo[f.id]}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-1.5">
+            {FILTROS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFiltro(f.id)}
+                className={`rounded-full px-3 py-1 text-[12px] ${filtro === f.id ? "bg-marine-deep text-frost" : "border border-border text-marine-deep/70"}`}
+              >
+                {f.label} · {conteo[f.id]}
+              </button>
+            ))}
+          </div>
+          <input
+            type="search"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar apto, nombre o correo..."
+            className="h-9 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-marine-deep placeholder:text-mute sm:w-64"
+          />
         </div>
 
         <ul className="divide-y divide-border rounded-2xl border border-border bg-card">
           {visibles.map((p) => {
             const estado = estadoDe(p);
             const wa = enlaceWhatsApp(p.telefono);
+            const rowKey = `${p.unitId}-${p.profileId}`;
+            const enEdicion = editando?.key === rowKey;
             return (
-              <li key={`${p.unitId}-${p.profileId}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[14px] font-medium text-marine-deep">
-                    {p.torre ? `${p.torre} · ` : ""}
-                    {p.unidad} <span className="font-normal text-mute">· {p.nombre || "Sin nombre"}</span>
-                  </p>
-                  <p className="truncate text-[12px] text-mute">
-                    {p.correo || "Sin correo"} · {p.telefono ?? "Sin teléfono"}
-                  </p>
-                </div>
-                <span className={`rounded-full px-2.5 py-0.5 text-[12px] ${ETIQUETA_ESTADO[estado].clase}`}>
-                  {ETIQUETA_ESTADO[estado].texto}
-                  {estado === "invitados" && p.invitadoEl
-                    ? ` el ${new Date(p.invitadoEl).toLocaleDateString("es-VE", { day: "numeric", month: "short" })}`
-                    : ""}
-                </span>
-                {!p.entro && (
-                  <div className="flex gap-2">
-                    {wa && (
+              <li key={rowKey} className="px-4 py-3">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14px] font-medium text-marine-deep">
+                      {p.torre ? `${p.torre} · ` : ""}
+                      {p.unidad} <span className="font-normal text-mute">· {p.nombre || "Sin nombre"}</span>
+                    </p>
+                    <p className="truncate text-[12px] text-mute">
+                      {p.correo || "Sin correo"} · {p.telefono ?? "Sin teléfono"}
+                    </p>
+                  </div>
+                  <span className={`rounded-full px-2.5 py-0.5 text-[12px] ${ETIQUETA_ESTADO[estado].clase}`}>
+                    {ETIQUETA_ESTADO[estado].texto}
+                    {estado === "invitados" && p.invitadoEl
+                      ? ` el ${new Date(p.invitadoEl).toLocaleDateString("es-VE", { day: "numeric", month: "short" })}`
+                      : ""}
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() =>
+                        setEditando(
+                          enEdicion
+                            ? null
+                            : {
+                                key: rowKey,
+                                profileId: p.profileId,
+                                nombre: p.nombre,
+                                correo: p.correo,
+                                telefono: p.telefono ?? "",
+                                error: null,
+                              },
+                        )
+                      }
+                      className="rounded-lg border border-border px-3 py-1.5 text-[12px] font-medium text-marine-deep hover:bg-frost disabled:opacity-50"
+                    >
+                      {enEdicion ? "Cancelar" : "Editar"}
+                    </button>
+                    {!p.entro && wa && (
                       <a
                         href={`${wa}?text=${encodeURIComponent(mensajeWhatsApp(p))}`}
                         target="_blank"
@@ -307,7 +374,7 @@ export function Contactos({ propietarios, condominio }: { propietarios: Propieta
                         WhatsApp
                       </a>
                     )}
-                    {p.correo && (
+                    {!p.entro && p.correo && (
                       <button
                         type="button"
                         disabled={pending}
@@ -317,6 +384,61 @@ export function Contactos({ propietarios, condominio }: { propietarios: Propieta
                         {p.invitadoEl ? "Reenviar" : "Invitar"}
                       </button>
                     )}
+                  </div>
+                </div>
+
+                {enEdicion && editando && (
+                  <div className="mt-3 rounded-xl border border-border bg-frost/50 p-3 space-y-3">
+                    <div className="grid gap-2.5 sm:grid-cols-3">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-medium uppercase tracking-wide text-mute">Nombre</span>
+                        <input
+                          type="text"
+                          value={editando.nombre}
+                          onChange={(e) => setEditando({ ...editando, nombre: e.target.value, error: null })}
+                          className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-[13px]"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-medium uppercase tracking-wide text-mute">Correo</span>
+                        <input
+                          type="email"
+                          value={editando.correo}
+                          onChange={(e) => setEditando({ ...editando, correo: e.target.value, error: null })}
+                          placeholder="nombre@correo.com"
+                          className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-[13px]"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-medium uppercase tracking-wide text-mute">Teléfono</span>
+                        <input
+                          type="tel"
+                          value={editando.telefono}
+                          onChange={(e) => setEditando({ ...editando, telefono: e.target.value, error: null })}
+                          placeholder="+58 414-0000000"
+                          className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-[13px]"
+                        />
+                      </label>
+                    </div>
+                    {editando.error && <p className="text-[12px] text-destructive">{editando.error}</p>}
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => setEditando(null)}
+                        className="rounded-lg border border-border px-3 py-1.5 text-[12px] font-medium text-mute hover:text-marine-deep"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={guardarEdicion}
+                        className="rounded-lg bg-marine-deep px-3.5 py-1.5 text-[12px] font-medium text-frost disabled:opacity-50"
+                      >
+                        {pending ? "Guardando..." : "Guardar cambios"}
+                      </button>
+                    </div>
                   </div>
                 )}
               </li>

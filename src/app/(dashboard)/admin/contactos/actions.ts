@@ -314,3 +314,95 @@ export async function invitarPropietarios(profileIds?: string[]): Promise<{ erro
   if (r.enviados === 0 && r.omitidos > 0) return { error: "El envío de correos no está configurado (falta RESEND_API_KEY)." };
   return { enviados: r.enviados, omitidos: r.omitidos };
 }
+
+/**
+ * Edición puntual de un contacto (nombre, correo y/o teléfono) desde la lista
+ * de Contactos, sin tener que armar una planilla.
+ */
+export async function actualizarContacto(params: {
+  profileId: string;
+  nombre: string;
+  correo: string;
+  telefono: string;
+}): Promise<{ error: string } | { ok: true }> {
+  const profile = await getCurrentProfile();
+  const guard = requireAdmin(profile, "cargar");
+  if (guard) return guard;
+  const orgId = profile!.organization_id!;
+
+  const propietarios = await propietariosDeOrg(orgId);
+  const actual = propietarios.find((p) => p.profileId === params.profileId);
+  if (!actual) return { error: "Contacto no encontrado en este condominio." };
+  if (!actual.editable) {
+    return { error: "Esta cuenta es de administración o pertenece a otro condominio; no se puede editar desde aquí." };
+  }
+
+  const db = createAdminClient();
+  const patch: { full_name?: string; email?: string; phone?: string | null } = {};
+
+  const nombreLimpio = params.nombre.trim().slice(0, 120);
+  if (nombreLimpio.length < 2) return { error: "Escribe el nombre del propietario." };
+  if (nombreLimpio !== actual.nombre) patch.full_name = nombreLimpio;
+
+  const correoLimpio = params.correo.trim().toLowerCase();
+  const correoActual = esCorreoProvisional(actual.correo) ? "" : actual.correo.toLowerCase();
+  if (correoLimpio && correoLimpio !== correoActual) {
+    if (!correoValido(correoLimpio)) return { error: `Correo inválido: ${correoLimpio}` };
+    if (esCorreoProvisional(correoLimpio)) return { error: "Ese correo es de prueba." };
+
+    const { data: existente } = await db
+      .from("profiles")
+      .select("id, email, role, organization_id")
+      .ilike("email", correoLimpio)
+      .maybeSingle();
+
+    if (existente && existente.id !== actual.profileId) {
+      const vacia = await esCuentaVacia(db, existente as { id: string; email: string; role: string; organization_id: string | null });
+      if (!vacia) return { error: `${correoLimpio} ya lo usa otra cuenta.` };
+      const { error: delErr } = await db.auth.admin.deleteUser(existente.id as string);
+      if (delErr) return { error: `No se pudo liberar ${correoLimpio}: ${delErr.message}` };
+      await db.from("auth_events").insert({
+        organization_id: orgId,
+        actor_id: profile!.id,
+        target_email: correoLimpio,
+        event: "empty_account_removed",
+        payload: { removed_id: existente.id },
+      });
+    }
+
+    const { error: authErr } = await db.auth.admin.updateUserById(actual.profileId, {
+      email: correoLimpio,
+      email_confirm: true,
+    });
+    if (authErr) return { error: `No se pudo cambiar el correo: ${authErr.message}` };
+    patch.email = correoLimpio;
+  }
+
+  const telRaw = params.telefono.trim();
+  if (telRaw === "") {
+    if (actual.telefono) patch.phone = null;
+  } else {
+    const tel = normalizarTelefono(telRaw);
+    if (!tel) return { error: `Teléfono inválido: ${telRaw}` };
+    if (tel !== actual.telefono) patch.phone = tel;
+  }
+
+  if (Object.keys(patch).length === 0) return { ok: true };
+
+  const { error: profErr } = await db.from("profiles").update(patch).eq("id", actual.profileId);
+  if (profErr) return { error: profErr.message };
+
+  await db.from("auth_events").insert({
+    organization_id: orgId,
+    actor_id: profile!.id,
+    target_email: patch.email ?? actual.correo,
+    event: "owner_contact_updated",
+    payload: { profile_id: actual.profileId, campos: Object.keys(patch) },
+  });
+
+  revalidatePath("/admin/contactos");
+  revalidatePath("/admin/units");
+  revalidatePath("/admin/cuentas");
+  revalidatePath("/admin");
+  return { ok: true };
+}
