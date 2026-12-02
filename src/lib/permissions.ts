@@ -33,7 +33,7 @@ export const FUNCIONES: Record<FuncionAdmin, { nombre: string; resumen: string }
   completa: { nombre: "Administración completa", resumen: "Hace todo, sin separación de tareas." },
   administradora: { nombre: "Administradora", resumen: "Opera el condominio. No aprueba lo que le toca a la Junta." },
   junta: { nombre: "Junta de Condominio", resumen: "Ve todo y aprueba el presupuesto, los documentos y el censo." },
-  asistente: { nombre: "Asistente administrativo", resumen: "Carga gastos, ingresos y documentos; aprueba y registra pagos." },
+  asistente: { nombre: "Asistente administrativo", resumen: "Carga gastos, ingresos y documentos; aprueba/registra pagos y gestiona contactos y miembros." },
   contador: { nombre: "Contador", resumen: "Solo lectura." },
 };
 

@@ -68,9 +68,9 @@ async function requireUnitAccess(unitId: string, requireRole?: MemberRole) {
 
   const supabase = await createClient();
 
-  // Quien administra tiene acceso a cualquier unidad de su org. Una cuenta de
-  // la Junta o del contador sigue de largo: solo actúa sobre su propia unidad.
-  if (puede(profile, "administrar")) {
+  // Quien administra o carga (asistente) puede gestionar miembros/accesos de
+  // cualquier unidad de su org. Junta y contador siguen de largo.
+  if (puede(profile, "administrar") || puede(profile, "cargar")) {
     const { data: unit } = await supabase
       .from("units")
       .select("id, organization_id")

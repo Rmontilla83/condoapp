@@ -63,7 +63,7 @@ async function esCuentaVacia(db: Db, p: { id: string; email: string; role: strin
  */
 export async function procesarPlanilla(texto: string, aplicar: boolean): Promise<Resumen> {
   const profile = await getCurrentProfile();
-  const guard = requireAdmin(profile);
+  const guard = requireAdmin(profile, "cargar");
   if (guard) return guard;
   const orgId = profile!.organization_id!;
 
@@ -263,7 +263,7 @@ export async function procesarPlanilla(texto: string, aplicar: boolean): Promise
  */
 export async function invitarPropietarios(profileIds?: string[]): Promise<{ error: string } | { enviados: number; omitidos: number }> {
   const profile = await getCurrentProfile();
-  const guard = requireAdmin(profile);
+  const guard = requireAdmin(profile, "cargar");
   if (guard) return guard;
   const orgId = profile!.organization_id!;
 
