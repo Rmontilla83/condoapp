@@ -438,9 +438,12 @@ export default function LoginPage() {
                       Ese parece el código de un apartamento, el que tiene letras y guiones. Aquí va otro: el código de números que llega a tu correo. Primero entra con tu correo; el código del apartamento se canjea después, ya dentro.
                     </p>
                   ) : (
-                    <p className="text-[12px] leading-relaxed text-mute">
-                      Es el código de números que llega a tu correo. Si la administración te dio un código de apartamento, con letras y guiones, se canjea después de entrar.
-                    </p>
+                    <div className="rounded-xl border border-cyan/25 bg-cyan/5 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-marine-deep space-y-1">
+                      <p className="font-medium">¿El correo te llegó en otro teléfono o computadora?</p>
+                      <p className="text-mute">
+                        No toques el enlace del correo: solo lee el código numérico y escríbelo aquí arriba. Así entras en este dispositivo sin volver a empezar.
+                      </p>
+                    </div>
                   )}
 
                   {error && <p className="text-[13px] text-destructive">{error}</p>}
