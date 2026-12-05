@@ -46,24 +46,21 @@ export default async function MiUnidadPage() {
 
   const unitIds = ownedUnits.map((o) => o.unit_id);
 
-  const [tenantsRes, invitesRes, codesRes] = await Promise.all([
+  const [membersRes, invitesRes, codesRes] = await Promise.all([
     supabase
       .from("unit_members")
-      .select("id, unit_id, role, permissions, profiles(full_name, email)")
+      .select("id, unit_id, profile_id, role, permissions, profiles(full_name, email)")
       .in("unit_id", unitIds)
-      .eq("active", true)
-      .eq("role", "tenant"),
+      .eq("active", true),
     supabase
       .from("unit_invitations")
       .select("id, unit_id, email, assigned_role, expires_at")
       .in("unit_id", unitIds)
-      .eq("assigned_role", "tenant")
       .is("accepted_at", null),
     supabase
       .from("unit_access_codes")
       .select("id, unit_id, code, assigned_role, expires_at")
       .in("unit_id", unitIds)
-      .eq("assigned_role", "tenant")
       .is("used_at", null)
       .is("revoked_at", null),
   ]);
@@ -73,8 +70,11 @@ export default async function MiUnidadPage() {
       <div>
         <span className="font-meta-loose text-cyan-ink">MI UNIDAD</span>
         <h1 className="mt-4 font-display text-[clamp(1.75rem,3.5vw,2.5rem)] leading-[1.1] tracking-[-0.03em] text-marine-deep">
-          Gestiona tu <em className="font-editorial text-cyan">inquilino</em> y permisos
+          Personas con <em className="font-editorial text-cyan">acceso</em>
         </h1>
+        <p className="mt-2 max-w-2xl text-[14px] text-mute">
+          Agrega a tu esposo/a o copropietario para que ambos reciban los recibos y puedan usar Atryum, o gestiona tu inquilino.
+        </p>
       </div>
 
       <div className="space-y-5">
@@ -83,7 +83,9 @@ export default async function MiUnidadPage() {
           if (!unit) return null;
 
           const mode = unit.ownership_mode as OwnershipMode;
-          const tenants = (tenantsRes.data ?? []).filter((t) => t.unit_id === o.unit_id);
+          const allMembers = (membersRes.data ?? []).filter((t) => t.unit_id === o.unit_id);
+          const owners = allMembers.filter((m) => m.role === "owner");
+          const tenants = allMembers.filter((m) => m.role === "tenant");
           const invites = (invitesRes.data ?? []).filter((i) => i.unit_id === o.unit_id);
           const codes = (codesRes.data ?? []).filter((c) => c.unit_id === o.unit_id);
 
@@ -111,6 +113,15 @@ export default async function MiUnidadPage() {
               <div className="p-6">
                 <TenantManager
                   unit={{ id: unit.id, unit_number: unit.unit_number, ownership_mode: mode }}
+                  owners={owners.map((m) => ({
+                    id: m.id,
+                    full_name:
+                      (m.profiles as { full_name?: string; email?: string } | null)?.full_name ??
+                      "",
+                    email:
+                      (m.profiles as { full_name?: string; email?: string } | null)?.email ?? "",
+                    esYo: m.profile_id === profile.id,
+                  }))}
                   tenants={tenants.map((t) => ({
                     id: t.id,
                     full_name:

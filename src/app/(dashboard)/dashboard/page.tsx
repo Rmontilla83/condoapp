@@ -21,6 +21,7 @@ import { SmartPayButton } from "./smart-pay-button";
 import { CaraConserje, NOMBRE_CONSERJE } from "@/components/conserje/cara";
 import type { BankAccount } from "@/types/database";
 import { InicioMovil, type AccionInicio } from "@/components/dashboard/inicio-movil";
+import { SelectorUnidades } from "@/components/dashboard/selector-unidades";
 
 const statusLabels: Record<string, string> = {
   new: "NUEVO",
@@ -38,7 +39,12 @@ const statusTone: Record<string, string> = {
   cancelled: "bg-mute/15 text-mute",
 };
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ unidad?: string }>;
+}) {
+  const sp = searchParams ? await searchParams : {};
   const profile = await getCurrentProfile();
   if (!profile?.organization_id) return null;
 
@@ -49,10 +55,34 @@ export default async function DashboardPage() {
   const ctx = await getDashboardContext(profile);
   if (!ctx) return null;
 
+  const unidadesUsuario = ctx.memberships.map((m) => ({
+    id: m.unit_id,
+    etiqueta: m.unit.block ? `${m.unit.block} · ${m.unit.unit_number}` : `Apto ${m.unit.unit_number}`,
+    puedeVerCuotas: m.role === "owner" || m.permissions?.can_see_fee !== false,
+  }));
+  const unidadActiva =
+    sp.unidad && unidadesUsuario.some((u) => u.id === sp.unidad) ? sp.unidad : null;
+
+  const pendingFiltradas = unidadActiva
+    ? ctx.pendingInvoices.filter((i) => i.unit_id === unidadActiva)
+    : ctx.pendingInvoices;
   const recentRequests = ctx.recentRequests;
-  const actionableInvoices = ctx.pendingInvoices.filter((i) => !ctx.inReviewInvoiceIds.has(i.id));
-  const inReviewInvoices = ctx.pendingInvoices.filter((i) => ctx.inReviewInvoiceIds.has(i.id));
+  const actionableInvoices = pendingFiltradas.filter((i) => !ctx.inReviewInvoiceIds.has(i.id));
+  const inReviewInvoices = pendingFiltradas.filter((i) => ctx.inReviewInvoiceIds.has(i.id));
   const actionableTotal = actionableInvoices.reduce((s, i) => s + Number(i.amount), 0);
+
+  // Saldo pendiente por unidad para mostrar en las pestañas y el resumen multi-unidad.
+  const saldoPorUnidad = new Map<string, number>();
+  for (const inv of ctx.pendingInvoices) {
+    if (!ctx.inReviewInvoiceIds.has(inv.id)) {
+      saldoPorUnidad.set(inv.unit_id, (saldoPorUnidad.get(inv.unit_id) ?? 0) + Number(inv.amount));
+    }
+  }
+  const opcionesUnidades = unidadesUsuario.map((u) => ({
+    id: u.id,
+    etiqueta: u.etiqueta,
+    saldo: u.puedeVerCuotas ? Math.round((saldoPorUnidad.get(u.id) ?? 0) * 100) / 100 : undefined,
+  }));
   // Los datos bancarios viajan hasta el diálogo de pago: tocar "Pagar ahora" no
   // puede terminar en un formulario que pide el comprobante de una transferencia
   // que el propietario todavía no sabe a dónde hacer.
@@ -76,14 +106,18 @@ export default async function DashboardPage() {
   // Solo las unidades cuyas cuotas puede ver (mismo criterio que /pagos).
   const unidadesConCuotas = ctx.memberships
     .filter((m) => m.role === "owner" || m.permissions?.can_see_fee !== false)
-    .map((m) => m.unit_id);
+    .map((m) => m.unit_id)
+    .filter((id) => !unidadActiva || id === unidadActiva);
+  const unidadesPaquetes = ctx.memberships
+    .map((m) => m.unit_id)
+    .filter((id) => !unidadActiva || id === unidadActiva);
   const saldos = await saldosPorUnidad(await createClient(), unidadesConCuotas);
   const saldoAFavor = [...saldos.values()].reduce((s, v) => s + Math.max(v, 0), 0);
   const supabase = await createClient();
   const { data: paquetes } = await supabase
     .from("packages")
     .select("id, description, received_at")
-    .in("unit_id", ctx.memberships.map((m) => m.unit_id))
+    .in("unit_id", unidadesPaquetes)
     .eq("status", "waiting")
     .order("received_at", { ascending: false });
 
@@ -126,10 +160,11 @@ export default async function DashboardPage() {
   }
   const nPaquetes = (paquetes ?? []).length;
   if (nPaquetes > 0) lineasMovil.push(nPaquetes === 1 ? "Tienes un paquete en la garita." : `Tienes ${nPaquetes} paquetes en la garita.`);
+  const pagosHref = unidadActiva ? `/pagos?unidad=${unidadActiva}` : "/pagos";
   const accionesMovil: AccionInicio[] = [
     ctx.canSeeFee && actionableTotal > 0
-      ? { href: "/pagos", texto: `Pagar ${usd(actionableTotal)}`, icono: "pagar", principal: true }
-      : { href: "/pagos", texto: "Ver mis pagos", icono: "pagar" },
+      ? { href: pagosHref, texto: `Pagar ${usd(actionableTotal)}`, icono: "pagar", principal: true }
+      : { href: pagosHref, texto: "Ver mis pagos", icono: "pagar" },
     ...(ctx.canSeeFee && reciboDestacadoId
       ? [{ href: `/recibos/${reciboDestacadoId}`, texto: "Ver mi recibo", icono: "recibo" as const }]
       : []),
@@ -141,9 +176,15 @@ export default async function DashboardPage() {
 
   return (
     <>
+    {opcionesUnidades.length > 1 && (
+      <div className="mb-3 md:hidden">
+        <SelectorUnidades unidades={opcionesUnidades} actual={unidadActiva} basePath="/dashboard" />
+      </div>
+    )}
     <InicioMovil saludo={primerNombre ? `Hola, ${primerNombre}.` : "Hola."} lineas={lineasMovil} acciones={accionesMovil} />
     <div className="hidden space-y-8 md:block md:space-y-10">
       <IdentityStrip ctx={ctx} />
+      <SelectorUnidades unidades={opcionesUnidades} actual={unidadActiva} basePath="/dashboard" />
 
       {/* Banner urgent — única excepción a la jerarquía: si hay urgent, sale antes del saldo */}
       <UrgentBanner announcements={ctx.urgentAnnouncements} />

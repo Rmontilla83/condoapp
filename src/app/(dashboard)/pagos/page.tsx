@@ -20,9 +20,15 @@ import { saldosPorUnidad } from "@/lib/saldos";
 import { InvoiceRow } from "./invoice-row";
 import { PendingInvoices } from "./pending-invoices";
 import { PaymentMethods } from "./payment-methods";
+import { SelectorUnidades } from "@/components/dashboard/selector-unidades";
 import type { BankAccount, Organization } from "@/types/database";
 
-export default async function PagosPage() {
+export default async function PagosPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ unidad?: string }>;
+}) {
+  const sp = searchParams ? await searchParams : {};
   const profile = await getCurrentProfile();
   if (!profile?.organization_id) return null;
 
@@ -62,14 +68,50 @@ export default async function PagosPage() {
       </div>
     );
   }
-  const [invoices, feeBreakdown, rateData, orgRaw, saldos] = await Promise.all([
+  const supabase = await createClient();
+  const [todasInvoices, feeBreakdown, rateData, orgRaw, { data: unidadesData }] = await Promise.all([
     getInvoicesForUser(unitIds),
     getFeeBreakdown(profile.organization_id),
     getCurrentRate(profile.organization_id),
     getOrganization(profile.organization_id),
-    createClient().then((db) => saldosPorUnidad(db, unitIds)),
+    unitIds.length > 0
+      ? supabase.from("units").select("id, block, unit_number").in("id", unitIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; block: string | null; unit_number: string }> }),
   ]);
+
+  const etiquetaPorUnidad = new Map(
+    (unidadesData ?? []).map((u) => [
+      u.id as string,
+      u.block ? `${u.block as string} · ${u.unit_number as string}` : `Apto ${u.unit_number as string}`,
+    ]),
+  );
+  const unidadActiva = sp.unidad && unitIds.includes(sp.unidad) ? sp.unidad : null;
+  const unitIdsFiltrados = unidadActiva ? [unidadActiva] : unitIds;
+  const saldos = await saldosPorUnidad(supabase, unitIdsFiltrados);
   const saldoAFavor = [...saldos.values()].reduce((s, v) => s + Math.max(v, 0), 0);
+
+  // Saldo pendiente por unidad para la barra selectora (cuando tiene >1 unidad).
+  const saldoAbiertoPorUnidad = new Map<string, number>();
+  for (const inv of todasInvoices) {
+    if (estaAbierta(inv.status)) {
+      const p = comoPendiente(inv);
+      if (p.amount > 0) {
+        saldoAbiertoPorUnidad.set(
+          inv.unit_id,
+          Math.round(((saldoAbiertoPorUnidad.get(inv.unit_id) ?? 0) + p.amount) * 100) / 100,
+        );
+      }
+    }
+  }
+  const opcionesUnidades = unitIds.map((id) => ({
+    id,
+    etiqueta: etiquetaPorUnidad.get(id) ?? "Unidad",
+    saldo: saldoAbiertoPorUnidad.get(id) ?? 0,
+  }));
+
+  const invoices = unidadActiva
+    ? todasInvoices.filter((i) => i.unit_id === unidadActiva)
+    : todasInvoices;
 
   const org = orgRaw as Organization | null;
   const hoy = todayInTimeZone(org?.timezone ?? undefined);
@@ -127,13 +169,15 @@ export default async function PagosPage() {
             Tu estado de <em className="font-editorial text-cyan-ink">cuenta</em>
           </h1>
           <div className="mt-3 flex flex-wrap gap-2">
-            {unitIds.map((u, i) => (
+            {unitIdsFiltrados.map((u) => (
               <Link
                 key={u}
                 href={`/estado-de-cuenta/${u}`}
                 className="inline-flex h-8 items-center rounded-full border border-border px-3 text-[12.5px] font-medium text-marine-deep hover:bg-frost"
               >
-                {unitIds.length > 1 ? `Estado de cuenta ${i + 1}` : "Ver estado de cuenta"}
+                {unitIdsFiltrados.length > 1
+                  ? `Estado de cuenta · ${etiquetaPorUnidad.get(u) ?? "Unidad"}`
+                  : "Ver estado de cuenta"}
               </Link>
             ))}
           </div>
@@ -149,6 +193,8 @@ export default async function PagosPage() {
           </div>
         )}
       </div>
+
+      <SelectorUnidades unidades={opcionesUnidades} actual={unidadActiva} basePath="/pagos" />
 
       {/* KPI cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">

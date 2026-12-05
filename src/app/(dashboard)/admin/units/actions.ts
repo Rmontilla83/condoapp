@@ -140,13 +140,10 @@ export async function inviteUnitMember(params: {
   if (!email) return { error: "Email requerido" };
   if (!correosActivos()) return { error: CORREOS_APAGADOS };
 
-  // Solo admins o propietarios (si role='tenant') pueden invitar
-  const access = await requireUnitAccess(
-    unitId,
-    role === "tenant" ? undefined : undefined // admin se valida por isAdmin
-  );
+  // Solo admins o propietarios de la unidad pueden invitar (cónyuge/copropietario o inquilino)
+  const access = await requireUnitAccess(unitId);
 
-  if (!access.isAdmin && (access.memberRole !== "owner" || role !== "tenant")) {
+  if (!access.isAdmin && access.memberRole !== "owner") {
     return { error: "Solo el administrador o el propietario pueden invitar" };
   }
 
@@ -300,7 +297,7 @@ export async function generateAccessCode(params: { unitId: string; role: MemberR
   const { unitId, role } = params;
 
   const access = await requireUnitAccess(unitId);
-  if (!access.isAdmin && (access.memberRole !== "owner" || role !== "tenant")) {
+  if (!access.isAdmin && access.memberRole !== "owner") {
     return { error: "Solo el administrador o el propietario pueden generar códigos" };
   }
 

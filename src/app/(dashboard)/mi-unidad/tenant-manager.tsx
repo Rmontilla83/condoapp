@@ -14,6 +14,12 @@ import {
   setTenantPermissions,
 } from "../admin/units/actions";
 
+interface OwnerMember {
+  id: string;
+  full_name: string;
+  email: string;
+  esYo: boolean;
+}
 interface Tenant {
   id: string;
   full_name: string;
@@ -35,11 +41,13 @@ interface Code {
 
 export function TenantManager({
   unit,
+  owners = [],
   tenants,
   invites,
   codes,
 }: {
   unit: { id: string; unit_number: string; ownership_mode: OwnershipMode };
+  owners?: OwnerMember[];
   tenants: Tenant[];
   invites: Invite[];
   codes: Code[];
@@ -68,17 +76,8 @@ export function TenantManager({
 
   const canHaveTenant = unit.ownership_mode !== "owner_occupied";
 
-  if (!canHaveTenant) {
-    return (
-      <div className="text-sm text-muted-foreground">
-        Esta unidad está marcada como habitada por ti. Si vas a arrendarla, pide al
-        administrador que cambie el modo de ocupación.
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {feedback && (
         <div
           className={`rounded-lg border p-2.5 text-sm ${
@@ -91,11 +90,93 @@ export function TenantManager({
         </div>
       )}
 
+      {/* Propietarios / Cónyuges con acceso */}
+      <div className="space-y-3">
+        <div className="text-xs font-semibold text-muted-foreground uppercase">
+          Propietarios y cónyuges con acceso
+        </div>
+        <div className="space-y-2">
+          {owners.map((o) => (
+            <div key={o.id} className="flex items-center justify-between gap-2 rounded-lg border p-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-semibold truncate">{o.full_name || o.email}</p>
+                  {o.esYo && <Badge variant="secondary">Tú</Badge>}
+                </div>
+                <p className="text-xs text-muted-foreground truncate">{o.email}</p>
+              </div>
+              <Badge variant="outline">Propietario</Badge>
+            </div>
+          ))}
+        </div>
+
+        <div className="space-y-2 pt-1">
+          <div className="text-xs font-semibold text-muted-foreground uppercase">
+            Invitar esposo/a o copropietario por correo
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Ambos recibirán los recibos, comprobantes y comunicados, y tendrán acceso completo al apartamento. Solo la administración puede retirar propietarios.
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const fd = new FormData(e.currentTarget);
+              const email = (fd.get("email") as string)?.trim();
+              if (!email) return;
+              run(
+                () => inviteUnitMember({ unitId: unit.id, email, role: "owner" }),
+                "Invitación enviada al copropietario"
+              );
+              (e.target as HTMLFormElement).reset();
+            }}
+            className="flex gap-2"
+          >
+            <Input name="email" type="email" placeholder="esposo.esposa@correo.com" required />
+            <Button type="submit" disabled={pending}>
+              {pending ? "..." : "Invitar"}
+            </Button>
+          </form>
+        </div>
+      </div>
+
+      {/* Invitaciones pendientes */}
+      {invites.length > 0 && (
+        <div className="space-y-2 pt-3 border-t">
+          <div className="text-xs font-semibold text-muted-foreground uppercase">
+            Invitaciones pendientes
+          </div>
+          {invites.map((i) => (
+            <div
+              key={i.id}
+              className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 p-2.5"
+            >
+              <div>
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline">{i.assigned_role === "owner" ? "Copropietario" : "Inquilino"}</Badge>
+                  <span className="text-sm">{i.email}</span>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Expira: {new Date(i.expires_at).toLocaleDateString("es")}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Sección de inquilino */}
+      <div className="space-y-4 pt-3 border-t">
+        <div className="text-xs font-semibold text-muted-foreground uppercase">
+          Inquilino
+        </div>
+        {!canHaveTenant ? (
+          <p className="text-sm text-muted-foreground">
+            Esta unidad está marcada como habitada por ti. Si vas a arrendarla, pide a la administración que cambie el modo de ocupación.
+          </p>
+        ) : (
+          <>
       {/* Inquilino actual */}
       <div>
-        <div className="text-xs font-semibold text-muted-foreground uppercase mb-2">
-          Inquilino actual
-        </div>
         {tenants.length === 0 ? (
           <p className="text-sm text-muted-foreground">Sin inquilino asignado.</p>
         ) : (
@@ -144,28 +225,6 @@ export function TenantManager({
           ))
         )}
       </div>
-
-      {/* Invitaciones pendientes */}
-      {invites.length > 0 && (
-        <div>
-          <div className="text-xs font-semibold text-muted-foreground uppercase mb-2">
-            Invitaciones pendientes
-          </div>
-          {invites.map((i) => (
-            <div
-              key={i.id}
-              className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 p-2.5"
-            >
-              <div>
-                <span className="text-sm">{i.email}</span>
-                <p className="text-xs text-muted-foreground">
-                  Expira: {new Date(i.expires_at).toLocaleDateString("es")}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
 
       {/* Códigos activos */}
       {codes.length > 0 && (
@@ -273,6 +332,9 @@ export function TenantManager({
           </div>
         </div>
       )}
+      </>
+        )}
+      </div>
     </div>
   );
 }
