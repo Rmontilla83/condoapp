@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 
 /**
  * Invitación a instalar Atryum en el teléfono del vecino.
@@ -39,6 +40,7 @@ function yaInstalada() {
 }
 
 export function InstalarApp() {
+  const pathname = usePathname();
   const [visible, setVisible] = useState(false);
   const [hoja, setHoja] = useState(false);
   const [pasos, setPasos] = useState(false);
@@ -103,7 +105,7 @@ export function InstalarApp() {
     }
   };
 
-  if (!visible) return null;
+  if (!visible || pathname !== "/dashboard") return null;
 
   return (
     <>

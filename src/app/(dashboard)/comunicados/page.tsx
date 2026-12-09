@@ -110,7 +110,7 @@ export default async function ComunicadosPage() {
                                 <span className="shrink-0 rounded-md bg-destructive/10 px-2 py-1 font-mono text-[11px] font-bold text-destructive">
                                   PDF
                                 </span>
-                                <span className="truncate text-[14px] font-medium text-marine-deep group-hover:text-cyan-ink">
+                                <span className="line-clamp-2 text-[14px] font-medium leading-snug text-marine-deep group-hover:text-cyan-ink break-words">
                                   {pdf.nombre}
                                 </span>
                               </div>

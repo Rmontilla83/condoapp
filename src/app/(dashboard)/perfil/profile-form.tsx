@@ -56,12 +56,12 @@ export function ProfileForm({ profile, orgName, unitNumber }: Props) {
           <Input id="full_name" name="full_name" defaultValue={profile.full_name} required />
         </div>
         <div className="space-y-2">
-          <Label>Correo electronico</Label>
+          <Label>Correo electrónico</Label>
           <Input value={profile.email} disabled className="opacity-60" />
-          <p className="text-xs text-muted-foreground">No se puede cambiar — es tu metodo de acceso</p>
+          <p className="text-xs text-muted-foreground">No se puede cambiar — es tu método de acceso</p>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="phone">Telefono</Label>
+          <Label htmlFor="phone">Teléfono</Label>
           <Input id="phone" name="phone" defaultValue={profile.phone ?? ""} placeholder="+58 412 1234567" />
         </div>
         {error && <p className="text-sm text-destructive">{error}</p>}
@@ -87,16 +87,18 @@ export function ProfileForm({ profile, orgName, unitNumber }: Props) {
               <p className="font-medium">Apto {unitNumber}</p>
             </div>
           )}
-          <div>
-            <p className="text-muted-foreground">ID organizacion</p>
-            <p className="font-mono text-xs text-muted-foreground break-all">{profile.organization_id}</p>
-          </div>
+          {profile.role === "super_admin" && profile.organization_id && (
+            <div className="min-w-0">
+              <p className="text-muted-foreground">ID organización</p>
+              <p className="font-mono text-xs text-muted-foreground break-all">{profile.organization_id}</p>
+            </div>
+          )}
         </div>
       </div>
 
       <div className="pt-4 border-t">
         <Button variant="outline" onClick={handleSignOut} className="text-red-600 border-red-200 hover:bg-red-50">
-          Cerrar sesion
+          Cerrar sesión
         </Button>
       </div>
     </div>

@@ -117,8 +117,7 @@ export default async function DashboardLayout({
         )}
         {/* Solo el residente, y solo en el teléfono: la administración trabaja en computadora. */}
         {!isAdmin && <InstalarApp />}
-        {/* El residente ya no tiene barra inferior en el teléfono: no hace falta el hueco. */}
-        <main data-zona={isAdmin ? "admin" : undefined} className={`relative flex-1 overflow-y-auto md:pb-0 ${isAdmin ? "pb-32" : "pb-6"}`}>
+        <main data-zona={isAdmin ? "admin" : undefined} className={`relative flex-1 overflow-y-auto md:pb-0 ${isAdmin ? "pb-32" : "pb-24"}`}>
           <div className="mx-auto max-w-6xl px-5 py-6 md:px-10 md:py-10">
             {children}
           </div>
@@ -132,8 +131,8 @@ export default async function DashboardLayout({
         soloEscritorio={!isAdmin}
         oculto={isAdmin}
       />
-      {/* En el teléfono, el residente navega con el botón «Menú» del encabezado. */}
-      {isAdmin && <BottomNav isAdmin={isAdmin} pendientes={pendientes} />}
+      {/* Barra inferior fija en móvil: acceso directo a Inicio, Pagos, Avisos y Más. */}
+      <BottomNav isAdmin={isAdmin} pendientes={pendientes} />
     </div>
   );
 }

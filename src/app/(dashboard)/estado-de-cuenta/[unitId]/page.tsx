@@ -52,26 +52,28 @@ export default async function EstadoDeCuentaPage({ params }: { params: Promise<{
       </dl>
 
       {cuenta.deuda > 0 && (
-        <table className="mt-6 w-full text-[12px]">
-          <thead>
-            <tr className="text-[10.5px] uppercase tracking-[0.06em] text-mute">
-              {TRAMOS.map((t) => (
-                <th key={t.clave} className="border-b border-border py-1.5 text-right font-medium">
-                  {t.etiqueta}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              {TRAMOS.map((t) => (
-                <td key={t.clave} className="py-1.5 text-right tabular-nums">
-                  {tramos[t.clave] > 0 ? usd(tramos[t.clave]) : "—"}
-                </td>
-              ))}
-            </tr>
-          </tbody>
-        </table>
+        <div className="mt-6 overflow-x-auto print:overflow-visible">
+          <table className="w-full min-w-[300px] text-[12px]">
+            <thead>
+              <tr className="text-[10.5px] uppercase tracking-[0.06em] text-mute">
+                {TRAMOS.map((t) => (
+                  <th key={t.clave} className="border-b border-border py-1.5 pr-1 text-right font-medium first:text-left">
+                    {t.etiqueta}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                {TRAMOS.map((t) => (
+                  <td key={t.clave} className="py-1.5 pr-1 text-right tabular-nums first:text-left">
+                    {tramos[t.clave] > 0 ? usd(tramos[t.clave]) : "—"}
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
       )}
 
       {convenio && (
@@ -81,45 +83,99 @@ export default async function EstadoDeCuentaPage({ params }: { params: Promise<{
         </p>
       )}
 
-      <table className="mt-7 w-full text-[12.5px]">
-        <thead>
-          <tr className="border-b border-marine-deep/30 text-left text-[10.5px] uppercase tracking-[0.06em] text-mute">
-            <th className="py-2 pr-2 font-medium">Fecha</th>
-            <th className="py-2 pr-2 font-medium">Documento</th>
-            <th className="py-2 pr-2 font-medium">Concepto</th>
-            <th className="py-2 pl-2 text-right font-medium">Cargo</th>
-            <th className="py-2 pl-2 text-right font-medium">Abono</th>
-            <th className="py-2 pl-2 text-right font-medium">Saldo</th>
-          </tr>
-        </thead>
-        <tbody>
-          {cuenta.movimientos.map((m, i) => (
-            <tr key={i} className={`border-b border-border break-inside-avoid ${m.estado === "cancelled" ? "text-mute" : ""}`}>
-              <td className="py-1.5 pr-2 whitespace-nowrap">{corta(m.fecha)}</td>
-              <td className="py-1.5 pr-2 whitespace-nowrap font-mono text-[11.5px]">{m.documento}</td>
-              <td className="py-1.5 pr-2">{m.concepto}{m.estado === "cancelled" ? " (anulado)" : ""}</td>
-              <td className="py-1.5 pl-2 text-right tabular-nums">{m.cargo ? usd(m.cargo) : ""}</td>
-              <td className="py-1.5 pl-2 text-right tabular-nums">{m.abono ? usd(m.abono) : ""}</td>
-              <td className="py-1.5 pl-2 text-right font-medium tabular-nums">{usd(m.saldo)}</td>
+      {/* Vista móvil: tarjetas verticales sin desborde horizontal */}
+      <div className="mt-6 space-y-2.5 sm:hidden print:hidden">
+        <p className="font-meta text-mute">MOVIMIENTOS</p>
+        {cuenta.movimientos.length === 0 ? (
+          <p className="rounded-xl border border-border py-6 text-center text-[13px] text-mute">
+            Sin movimientos.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {cuenta.movimientos.map((m, i) => (
+              <li
+                key={i}
+                className={`rounded-xl border border-border bg-frost/30 p-3 text-[13px] ${
+                  m.estado === "cancelled" ? "text-mute" : ""
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-[11.5px] text-mute">
+                  <span>{corta(m.fecha)}</span>
+                  <span className="truncate font-mono">{m.documento}</span>
+                </div>
+                <p className="mt-1 font-medium leading-snug text-marine-deep break-words">
+                  {m.concepto}
+                  {m.estado === "cancelled" ? " (anulado)" : ""}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2 text-[12.5px] tabular-nums">
+                  <div className="flex items-center gap-3">
+                    {m.cargo ? (
+                      <span className="text-ember-ink">
+                        Cargo: <strong>{usd(m.cargo)}</strong>
+                      </span>
+                    ) : null}
+                    {m.abono ? (
+                      <span className="text-emerald-700">
+                        Abono: <strong>{usd(m.abono)}</strong>
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="font-semibold text-marine-deep">Saldo: {usd(m.saldo)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex items-center justify-between rounded-xl border border-marine-deep/20 bg-frost px-3.5 py-3">
+          <span className="font-meta text-mute">SALDO AL {corta(hoy)}</span>
+          <span className="font-display text-[18px] font-semibold tabular-nums text-marine-deep">
+            {usd(cuenta.deuda)}
+          </span>
+        </div>
+      </div>
+
+      {/* Vista escritorio e impresión/PDF: tabla contable clásica de 6 columnas */}
+      <div className="mt-7 hidden overflow-x-auto sm:block print:block print:overflow-visible">
+        <table className="w-full text-[12.5px]">
+          <thead>
+            <tr className="border-b border-marine-deep/30 text-left text-[10.5px] uppercase tracking-[0.06em] text-mute">
+              <th className="py-2 pr-2 font-medium">Fecha</th>
+              <th className="py-2 pr-2 font-medium">Documento</th>
+              <th className="py-2 pr-2 font-medium">Concepto</th>
+              <th className="py-2 pl-2 text-right font-medium">Cargo</th>
+              <th className="py-2 pl-2 text-right font-medium">Abono</th>
+              <th className="py-2 pl-2 text-right font-medium">Saldo</th>
             </tr>
-          ))}
-          {cuenta.movimientos.length === 0 && (
+          </thead>
+          <tbody>
+            {cuenta.movimientos.map((m, i) => (
+              <tr key={i} className={`border-b border-border break-inside-avoid ${m.estado === "cancelled" ? "text-mute" : ""}`}>
+                <td className="py-1.5 pr-2 whitespace-nowrap">{corta(m.fecha)}</td>
+                <td className="py-1.5 pr-2 whitespace-nowrap font-mono text-[11.5px]">{m.documento}</td>
+                <td className="py-1.5 pr-2">{m.concepto}{m.estado === "cancelled" ? " (anulado)" : ""}</td>
+                <td className="py-1.5 pl-2 text-right tabular-nums">{m.cargo ? usd(m.cargo) : ""}</td>
+                <td className="py-1.5 pl-2 text-right tabular-nums">{m.abono ? usd(m.abono) : ""}</td>
+                <td className="py-1.5 pl-2 text-right font-medium tabular-nums">{usd(m.saldo)}</td>
+              </tr>
+            ))}
+            {cuenta.movimientos.length === 0 && (
+              <tr>
+                <td colSpan={6} className="py-6 text-center text-mute">
+                  Sin movimientos.
+                </td>
+              </tr>
+            )}
+          </tbody>
+          <tfoot>
             <tr>
-              <td colSpan={6} className="py-6 text-center text-mute">
-                Sin movimientos.
+              <td colSpan={5} className="pt-3 text-right font-meta text-mute">
+                SALDO AL {corta(hoy)}
               </td>
+              <td className="pt-3 text-right font-display text-[17px] tabular-nums">{usd(cuenta.deuda)}</td>
             </tr>
-          )}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td colSpan={5} className="pt-3 text-right font-meta text-mute">
-              SALDO AL {corta(hoy)}
-            </td>
-            <td className="pt-3 text-right font-display text-[17px] tabular-nums">{usd(cuenta.deuda)}</td>
-          </tr>
-        </tfoot>
-      </table>
+          </tfoot>
+        </table>
+      </div>
     </Documento>
   );
 }

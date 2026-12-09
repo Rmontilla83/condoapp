@@ -4,6 +4,36 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
+const residentMainItems = [
+  {
+    href: "/dashboard",
+    label: "Inicio",
+    icon: (
+      <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 12l8.954-8.955a1.126 1.126 0 011.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25" />
+      </svg>
+    ),
+  },
+  {
+    href: "/pagos",
+    label: "Pagos",
+    icon: (
+      <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z" />
+      </svg>
+    ),
+  },
+  {
+    href: "/comunicados",
+    label: "Avisos",
+    icon: (
+      <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M10.34 15.84c-.688-.06-1.386-.09-2.09-.09H7.5a4.5 4.5 0 110-9h.75c.704 0 1.402-.03 2.09-.09m0 9.18c.253.962.584 1.892.985 2.783.247.55.06 1.21-.463 1.511l-.657.38c-.551.318-1.26.117-1.527-.461a20.845 20.845 0 01-1.44-4.282m3.102.069a18.03 18.03 0 01-.59-4.59c0-1.586.205-3.124.59-4.59m0 9.18a23.848 23.848 0 018.835 2.535M10.34 6.66a23.847 23.847 0 008.835-2.535m0 0A23.74 23.74 0 0018.795 3m.38 1.125a23.91 23.91 0 011.014 5.395m-1.014 8.855c-.118.38-.245.754-.38 1.125m.38-1.125a23.91 23.91 0 001.014-5.395" />
+      </svg>
+    ),
+  },
+];
+
 const mainItems = [
   {
     href: "/dashboard",
@@ -45,14 +75,15 @@ const mainItems = [
 ];
 
 const moreItemsBase = [
-  { href: "/conserje", label: "Conserje", adminOnly: false },
-  { href: "/servicios", label: "Servicios", adminOnly: false },
+  { href: "/conserje", label: "Atri", adminOnly: false },
+  { href: "/mantenimiento", label: "Averías", adminOnly: false },
   { href: "/documentos", label: "Documentos", adminOnly: false },
   { href: "/comunicados", label: "Comunicados", adminOnly: false },
-  { href: "/finanzas", label: "Finanzas", adminOnly: true },
+  { href: "/mi-unidad", label: "Mi unidad", adminOnly: false },
   { href: "/reservas", label: "Reservas", adminOnly: false },
   { href: "/decisiones", label: "Decisiones", adminOnly: false },
-  { href: "/mi-unidad", label: "Mi unidad", adminOnly: false },
+  { href: "/servicios", label: "Servicios", adminOnly: false },
+  { href: "/finanzas", label: "Finanzas", adminOnly: true },
   // En el celular, el menú "Más" era la ÚNICA navegación: sin estas entradas,
   // Unidades, Saldos a favor y Configuración no se podían abrir desde el teléfono.
   { href: "/admin", label: "Panel admin", adminOnly: true },
@@ -81,9 +112,12 @@ export function BottomNav({ isAdmin = false, pendientes = {} }: { isAdmin?: bool
   useEffect(() => setDestino(null), [actual]);
   const pathname = destino ?? actual;
 
-  const moreItems = moreItemsBase.filter((item) => !item.adminOnly || isAdmin);
+  const barItems = isAdmin ? mainItems : residentMainItems;
+  const enLaBarra = new Set(barItems.map((i) => i.href));
+  const moreItems = moreItemsBase
+    .filter((item) => !item.adminOnly || isAdmin)
+    .filter((item) => !enLaBarra.has(item.href));
   // Lo que espera dentro de «Más»: sin contar lo que ya tiene burbuja en la barra.
-  const enLaBarra = new Set(mainItems.map((i) => i.href));
   const pendientesEnMas = moreItems.reduce((s, i) => s + (enLaBarra.has(i.href) ? 0 : (pendientes[i.href] ?? 0)), 0);
 
   const isMoreActive = moreItems.some(
@@ -127,11 +161,12 @@ export function BottomNav({ isAdmin = false, pendientes = {} }: { isAdmin?: bool
       {/* pb con safe-area: en iPhone la franja del gesto de inicio se comía la
           fila de etiquetas y "Mantenimiento" quedaba a medias. */}
       <nav
+        data-print-hide
         aria-label="Navegación principal"
         className="fixed bottom-0 left-0 right-0 z-50 bg-sidebar text-sidebar-foreground md:hidden pb-[env(safe-area-inset-bottom)]"
       >
         <div className="flex items-center justify-around py-2">
-          {mainItems.map((item) => {
+          {barItems.map((item) => {
             if ("enConstruccion" in item && item.enConstruccion && !isAdmin) {
               return (
                 <div
