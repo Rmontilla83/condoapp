@@ -171,7 +171,7 @@ export default async function DashboardPage({
     { href: "/mantenimiento", texto: "Reportar una avería", icono: "averia" },
     { href: "/visitantes", texto: "Invitar una visita (QR)", icono: "visita", deshabilitado: "En construcción" },
     { href: "/reservas", texto: "Reservar un área", icono: "reservar" },
-    { href: "/comunicados", texto: "Ver los avisos", icono: "avisos", cuenta: ctx.urgentAnnouncements.length || undefined },
+    { href: "/comunicados", texto: "Ver los avisos", icono: "avisos", cuenta: (ctx.urgentAnnouncements.length || ctx.totalRecentAnnouncements) || undefined },
   ];
 
   return (
@@ -179,6 +179,11 @@ export default async function DashboardPage({
     {opcionesUnidades.length > 1 && (
       <div className="mb-3 md:hidden">
         <SelectorUnidades unidades={opcionesUnidades} actual={unidadActiva} basePath="/dashboard" />
+      </div>
+    )}
+    {ctx.urgentAnnouncements.length > 0 && (
+      <div className="mb-3 md:hidden">
+        <UrgentBanner announcements={ctx.urgentAnnouncements} />
       </div>
     )}
     <InicioMovil saludo={primerNombre ? `Hola, ${primerNombre}.` : "Hola."} lineas={lineasMovil} acciones={accionesMovil} />

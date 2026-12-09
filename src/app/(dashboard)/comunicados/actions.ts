@@ -111,24 +111,41 @@ export async function createAnnouncement(formData: FormData) {
     ...rutasPdfs.map((r) => `${BUCKET_DOCS}/${r}`),
   ];
 
-  const { error } = await supabase.from("announcements").insert({
-    organization_id: profile.organization_id,
-    author_id: profile.id,
-    title,
-    content,
-    priority,
-    target_audience: "all",
-    photo_urls: adjuntosRefs,
-  });
+  const { data: creado, error } = await supabase
+    .from("announcements")
+    .insert({
+      organization_id: profile.organization_id,
+      author_id: profile.id,
+      title,
+      content,
+      priority,
+      target_audience: "all",
+      photo_urls: adjuntosRefs,
+    })
+    .select("id")
+    .single();
 
-  if (error) {
+  if (error || !creado) {
     await descartarAdjuntos();
-    return { error: error.message };
+    return { error: error?.message ?? "No se pudo guardar el comunicado" };
   }
 
-  // Solo los urgentes salen por correo. Si mandáramos todos, la gente filtra a
-  // spam los correos de Atryum y se pierde también el que sí importaba.
-  if (priority === "urgent") {
+  // Notificación en la campana para todos los usuarios de la organización.
+  await notificarCampanaComunicado(
+    supabase,
+    profile.organization_id,
+    creado.id,
+    title,
+    content,
+    rutasPdfs.length,
+  );
+
+  const enviarPorCorreo =
+    formData.has("send_email")
+      ? formData.get("send_email") === "1"
+      : priority === "urgent" || priority === "important";
+
+  if (enviarPorCorreo) {
     try {
       const [para, condominio] = await Promise.all([
         emailsDeOrg(profile.organization_id),
@@ -139,6 +156,7 @@ export async function createAnnouncement(formData: FormData) {
         titulo: title,
         contenido: content,
         adjuntosPdf: rutasPdfs.length,
+        prioridad: (priority === "urgent" || priority === "important" ? priority : "normal"),
       });
       await enviarEmail({
         para,
@@ -147,11 +165,98 @@ export async function createAnnouncement(formData: FormData) {
         evento: "comunicado_urgente",
       });
     } catch (e) {
-      console.error("[email] comunicado urgente falló:", e instanceof Error ? e.message : e);
+      console.error("[email] comunicado falló:", e instanceof Error ? e.message : e);
     }
   }
 
   revalidatePath("/comunicados");
   revalidatePath("/dashboard");
   return { success: true };
+}
+
+async function notificarCampanaComunicado(
+  supabase: ReturnType<typeof createAdminClient>,
+  organizationId: string,
+  announcementId: string,
+  title: string,
+  content: string,
+  adjuntosPdf: number,
+) {
+  try {
+    const { data: perfiles } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("organization_id", organizationId);
+    if (!perfiles?.length) return;
+    const resumen = content.length > 110 ? `${content.slice(0, 110).trimEnd()}…` : content;
+    const sufijoPdf = adjuntosPdf > 0 ? ` (${adjuntosPdf} PDF adjunto${adjuntosPdf > 1 ? "s" : ""})` : "";
+    const filas = perfiles.map((p) => ({
+      organization_id: organizationId,
+      profile_id: p.id,
+      kind: "comunicado",
+      title: `Comunicado: ${title}`,
+      body: `${resumen}${sufijoPdf}`,
+      link: `/comunicados#${announcementId}`,
+      dedupe_key: `comunicado:${announcementId}`,
+    }));
+    await supabase
+      .from("notifications")
+      .upsert(filas, { onConflict: "profile_id,dedupe_key", ignoreDuplicates: true });
+  } catch (e) {
+    console.error("[comunicados] error creando notificaciones en campana:", e instanceof Error ? e.message : e);
+  }
+}
+
+export async function enviarAvisoComunicado(announcementId: string) {
+  const profile = await getCurrentProfile();
+  if (!profile?.organization_id) return { error: "No tienes organización" };
+  if (!puede(profile, "comunicar")) {
+    return { error: "Solo administradores pueden enviar avisos de comunicados" };
+  }
+
+  const supabase = createAdminClient();
+  const { data: ann } = await supabase
+    .from("announcements")
+    .select("id, organization_id, title, content, priority, photo_urls")
+    .eq("id", announcementId)
+    .eq("organization_id", profile.organization_id)
+    .maybeSingle();
+
+  if (!ann) return { error: "Comunicado no encontrado" };
+
+  const pdfsCount = ((ann.photo_urls as string[] | null) ?? []).filter(
+    (r) => r.startsWith("condo-documents/") || r.toLowerCase().endsWith(".pdf"),
+  ).length;
+
+  await notificarCampanaComunicado(
+    supabase,
+    profile.organization_id,
+    ann.id,
+    ann.title,
+    ann.content,
+    pdfsCount,
+  );
+
+  const [para, condominio] = await Promise.all([
+    emailsDeOrg(profile.organization_id),
+    nombreDeOrg(profile.organization_id),
+  ]);
+  if (para.length === 0) return { error: "No hay correos registrados para enviar" };
+
+  const plantilla = comunicadoUrgente({
+    condominio,
+    titulo: ann.title,
+    contenido: ann.content,
+    adjuntosPdf: pdfsCount,
+    prioridad: ann.priority === "urgent" || ann.priority === "important" ? ann.priority : "normal",
+  });
+  const res = await enviarEmail({
+    para,
+    asunto: plantilla.asunto,
+    html: plantilla.html,
+    evento: "comunicado_urgente",
+  });
+  if (res.error) return { error: res.error };
+  if (res.enviados === 0) return { error: "Los correos están desactivados o no hubo destinatarios válidos." };
+  return { success: true, enviados: res.enviados };
 }

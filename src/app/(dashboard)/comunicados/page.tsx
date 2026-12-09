@@ -3,6 +3,7 @@ import { signStorageRefRows, signStorageRefs } from "@/lib/storage";
 import { correosActivos } from "@/lib/email/send";
 import { NewAnnouncementDialog } from "./new-announcement-dialog";
 import { GaleriaFotos } from "./galeria-fotos";
+import { BotonEnviarAviso } from "./boton-enviar-aviso";
 
 const priorityConfig = {
   normal: { label: "INFO", dot: "bg-cyan", tag: "bg-cyan/10 text-cyan-ink" },
@@ -46,6 +47,10 @@ export default async function ComunicadosPage() {
     return salida;
   });
 
+  const esAdmin =
+    getEffectiveRole(profile) === "admin" || getEffectiveRole(profile) === "super_admin";
+  const correos = correosActivos();
+
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -55,9 +60,7 @@ export default async function ComunicadosPage() {
             Comunicados
           </h1>
         </div>
-        {(getEffectiveRole(profile) === "admin" || getEffectiveRole(profile) === "super_admin") && (
-          <NewAnnouncementDialog correos={correosActivos()} />
-        )}
+        {esAdmin && <NewAnnouncementDialog correos={correos} />}
       </div>
 
       {announcements.length === 0 ? (
@@ -74,8 +77,9 @@ export default async function ComunicadosPage() {
             const pdfsDelComunicado = pdfsPorComunicado[indice];
             return (
               <article
+                id={announcement.id}
                 key={announcement.id}
-                className="rounded-2xl bg-card border border-border p-5 md:p-6"
+                className="scroll-mt-24 rounded-2xl bg-card border border-border p-5 md:p-6"
               >
                 <div className="flex items-start gap-4">
                   <span className={`mt-2 h-2 w-2 rounded-full shrink-0 ${config.dot}`} />
@@ -118,18 +122,21 @@ export default async function ComunicadosPage() {
                         ))}
                       </ul>
                     )}
-                    <div className="mt-4 flex items-center gap-3 font-meta text-mute">
-                      <span>{authorName.toUpperCase()}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {new Date(announcement.published_at)
-                          .toLocaleDateString("es", {
-                            day: "numeric",
-                            month: "short",
-                            year: "numeric",
-                          })
-                          .toUpperCase()}
-                      </span>
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 font-meta text-mute">
+                        <span>{authorName.toUpperCase()}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {new Date(announcement.published_at)
+                            .toLocaleDateString("es", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })
+                            .toUpperCase()}
+                        </span>
+                      </div>
+                      {esAdmin && correos && <BotonEnviarAviso announcementId={announcement.id} />}
                     </div>
                   </div>
                 </div>

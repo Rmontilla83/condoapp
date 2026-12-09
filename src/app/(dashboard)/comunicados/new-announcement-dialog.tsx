@@ -29,12 +29,21 @@ export function NewAnnouncementDialog({ correos }: { correos: boolean }) {
   const [error, setError] = useState("");
   const [fotos, setFotos] = useState<Foto[]>([]);
   const [pdfs, setPdfs] = useState<File[]>([]);
+  const [priority, setPriority] = useState<"normal" | "important" | "urgent">("normal");
+  const [enviarCorreo, setEnviarCorreo] = useState(false);
 
   function reiniciar() {
     fotos.forEach((f) => URL.revokeObjectURL(f.vista));
     setFotos([]);
     setPdfs([]);
+    setPriority("normal");
+    setEnviarCorreo(false);
     setError("");
+  }
+
+  function cambiarPrioridad(nueva: "normal" | "important" | "urgent") {
+    setPriority(nueva);
+    setEnviarCorreo(nueva === "important" || nueva === "urgent");
   }
 
   async function agregarFotos(e: React.ChangeEvent<HTMLInputElement>) {
@@ -109,6 +118,7 @@ export function NewAnnouncementDialog({ correos }: { correos: boolean }) {
     setLoading(true);
     setError("");
     const datos = new FormData(e.currentTarget);
+    datos.set("send_email", correos && enviarCorreo ? "1" : "0");
     fotos.forEach((f) => datos.append("photos", f.archivo));
     pdfs.forEach((p) => datos.append("pdfs", p));
     try {
@@ -226,12 +236,35 @@ export function NewAnnouncementDialog({ correos }: { correos: boolean }) {
           </div>
           <div className="space-y-2">
             <Label htmlFor="priority">Prioridad</Label>
-            <select id="priority" name="priority" className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm" defaultValue="normal">
+            <select
+              id="priority"
+              name="priority"
+              value={priority}
+              onChange={(e) => cambiarPrioridad(e.target.value as "normal" | "important" | "urgent")}
+              className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm"
+            >
               <option value="normal">Normal</option>
               <option value="important">Importante</option>
-              <option value="urgent">{correos ? "Urgente · se envía por correo a todos los residentes" : "Urgente"}</option>
+              <option value="urgent">Urgente</option>
             </select>
           </div>
+          {correos && (
+            <label className="flex items-start gap-2.5 rounded-lg border border-border bg-frost/50 p-3 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={enviarCorreo}
+                onChange={(e) => setEnviarCorreo(e.target.checked)}
+                disabled={ocupado}
+                className="mt-0.5 h-4 w-4 accent-marine-deep"
+              />
+              <span>
+                <span className="font-medium text-marine-deep">Enviar aviso por correo a todos los residentes</span>
+                <span className="mt-0.5 block text-xs text-mute">
+                  Además siempre aparece en la campana del portal.
+                </span>
+              </span>
+            </label>
+          )}
           {error && <p className="text-sm text-destructive">{error}</p>}
           <div className="flex gap-3 pt-2">
             <Button type="button" variant="outline" className="flex-1" onClick={() => { setOpen(false); reiniciar(); }} disabled={loading}>Cancelar</Button>
