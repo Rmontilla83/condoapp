@@ -235,9 +235,18 @@ export function comunicadoUrgente(p: {
   logoUrl?: string | null;
   titulo: string;
   contenido: string;
+  adjuntosPdf?: number;
 }) {
   const resumen =
     p.contenido.length > 400 ? `${p.contenido.slice(0, 400).trimEnd()}…` : p.contenido;
+  const parrafos = [resumen];
+  if (p.adjuntosPdf && p.adjuntosPdf > 0) {
+    parrafos.push(
+      p.adjuntosPdf === 1
+        ? "Este comunicado incluye 1 archivo PDF adjunto disponible para ver o descargar desde el portal."
+        : `Este comunicado incluye ${p.adjuntosPdf} archivos PDF adjuntos disponibles para ver o descargar desde el portal.`
+    );
+  }
   return {
     asunto: `${p.condominio} · Urgente: ${p.titulo}`,
     html: layout({
@@ -245,7 +254,7 @@ export function comunicadoUrgente(p: {
       logoUrl: p.logoUrl,
       eyebrow: "Comunicado urgente",
       titulo: p.titulo,
-      parrafos: [resumen],
+      parrafos,
       cta: { texto: "Leer el comunicado completo", href: `${portalUrl()}/comunicados` },
       pie: "Solo te escribimos por correo cuando el condominio marca un comunicado como urgente.",
     }),

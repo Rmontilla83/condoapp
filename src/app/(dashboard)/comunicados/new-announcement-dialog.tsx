@@ -9,6 +9,13 @@ import { reducirFoto } from "@/lib/fotos-cliente";
 import { createAnnouncement } from "./actions";
 
 const MAX_FOTOS = 6;
+const MAX_PDFS = 3;
+const MAX_BYTES_PDF = 10 * 1024 * 1024;
+
+function formatearTamano(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+}
 
 interface Foto {
   archivo: File;
@@ -21,10 +28,12 @@ export function NewAnnouncementDialog({ correos }: { correos: boolean }) {
   const [preparando, setPreparando] = useState(false);
   const [error, setError] = useState("");
   const [fotos, setFotos] = useState<Foto[]>([]);
+  const [pdfs, setPdfs] = useState<File[]>([]);
 
   function reiniciar() {
     fotos.forEach((f) => URL.revokeObjectURL(f.vista));
     setFotos([]);
+    setPdfs([]);
     setError("");
   }
 
@@ -62,12 +71,46 @@ export function NewAnnouncementDialog({ correos }: { correos: boolean }) {
     setError("");
   }
 
+  function agregarPdfs(e: React.ChangeEvent<HTMLInputElement>) {
+    const elegidos = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (elegidos.length === 0) return;
+
+    const espacio = MAX_PDFS - pdfs.length;
+    setError("");
+    const validos: File[] = [];
+    for (const archivo of elegidos.slice(0, espacio)) {
+      const esPdf = archivo.type === "application/pdf" || archivo.name.toLowerCase().endsWith(".pdf");
+      if (!esPdf) {
+        setError(`«${archivo.name}» no es un PDF. Solo se permiten archivos .pdf.`);
+        continue;
+      }
+      if (archivo.size > MAX_BYTES_PDF) {
+        setError(`«${archivo.name}» supera el límite de 10 MB.`);
+        continue;
+      }
+      validos.push(archivo);
+    }
+    if (validos.length > 0) {
+      setPdfs((actuales) => [...actuales, ...validos]);
+    }
+    if (elegidos.length > espacio) {
+      setError(`Solo caben ${MAX_PDFS} archivos PDF por comunicado. Se agregaron los primeros.`);
+    }
+  }
+
+  function quitarPdf(indice: number) {
+    setPdfs((actuales) => actuales.filter((_, i) => i !== indice));
+    setError("");
+  }
+
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
     setError("");
     const datos = new FormData(e.currentTarget);
     fotos.forEach((f) => datos.append("photos", f.archivo));
+    pdfs.forEach((p) => datos.append("pdfs", p));
     try {
       const res = await createAnnouncement(datos);
       if (res.error) {
@@ -132,6 +175,47 @@ export function NewAnnouncementDialog({ correos }: { correos: boolean }) {
                       className="absolute right-0 top-0 rounded-bl-lg bg-marine-deep/70 p-0.5 text-frost"
                     >
                       <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="pdfs">Archivos PDF (opcional, hasta {MAX_PDFS} · máx. 10 MB c/u)</Label>
+            <Input
+              id="pdfs"
+              type="file"
+              accept="application/pdf,.pdf"
+              multiple
+              onChange={agregarPdfs}
+              disabled={ocupado || pdfs.length >= MAX_PDFS}
+              className="text-sm"
+            />
+            {pdfs.length > 0 && (
+              <ul className="space-y-1.5 pt-1">
+                {pdfs.map((pdf, i) => (
+                  <li
+                    key={`${pdf.name}-${pdf.size}-${i}`}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-frost/50 px-3 py-2 text-xs"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 rounded bg-destructive/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-destructive">
+                        PDF
+                      </span>
+                      <span className="truncate font-medium text-marine-deep">{pdf.name}</span>
+                      <span className="shrink-0 text-mute">· {formatearTamano(pdf.size)}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => quitarPdf(i)}
+                      disabled={ocupado}
+                      aria-label={`Quitar ${pdf.name}`}
+                      className="shrink-0 rounded p-1 text-mute hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                       </svg>
                     </button>
