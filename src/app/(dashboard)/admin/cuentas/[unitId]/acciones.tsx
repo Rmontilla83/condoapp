@@ -63,7 +63,7 @@ function RegistrarPago({
   const [ok, setOk] = useState<string | null>(null);
   const [comprobante, setComprobante] = useState<string | null>(null);
   const [metodo, setMetodo] = useState("transfer");
-  const [moneda, setMoneda] = useState<"USD" | "VES">("USD");
+  const [moneda, setMoneda] = useState<"USD" | "VES">("VES");
   const [monto, setMonto] = useState("");
   const [fecha, setFecha] = useState(hoy);
   const [tasa, setTasa] = useState<number | null>(null);
@@ -99,6 +99,7 @@ function RegistrarPago({
         setOpen(v);
         if (!v) {
           setError(null);
+          setMoneda("VES");
           setConfirmarConPendientes(false);
           setConfirmarMontoAlto(false);
           setPagadoPor("");
@@ -196,8 +197,8 @@ function RegistrarPago({
                   }}
                   className={campo}
                 >
-                  <option value="USD">Dólares</option>
                   <option value="VES">Bolívares</option>
+                  <option value="USD">Dólares</option>
                 </select>
               </label>
               <label className="space-y-1">
