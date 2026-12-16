@@ -58,6 +58,7 @@ const GRUPOS_ADMIN: { titulo: string | null; plegable?: boolean; items: { href: 
       { href: "/admin/contactos", label: "Contactos", icon: "contactos" },
       { href: "/comunicados", label: "Comunicados", icon: "announcements" },
       { href: "/admin/mantenimiento", label: "Mantenimiento", icon: "maintenance" },
+      { href: "/servicios", label: "Directorio de servicios", icon: "servicios" },
       { href: "/reservas", label: "Reservas", icon: "reservas" },
       { href: "/admin/documentos", label: "Documentos", icon: "documentos" },
     ],
