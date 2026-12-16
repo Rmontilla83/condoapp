@@ -38,6 +38,7 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
   const [success, setSuccess] = useState(false);
   const [receiptName, setReceiptName] = useState("");
   const [reference, setReference] = useState("");
+  const [pagadoPor, setPagadoPor] = useState("");
   // Abono: pagar solo una parte de UNA cuota (el resto queda pendiente).
   const [abono, setAbono] = useState(false);
   const [montoAbono, setMontoAbono] = useState("");
@@ -54,6 +55,7 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
       setSuccess(false);
       setReceiptName("");
       setReference("");
+      setPagadoPor("");
       setFechaPago(hoy);
       setTasaFecha(null);
     }
@@ -78,6 +80,7 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
       setError("");
       setReceiptName("");
       setReference("");
+      setPagadoPor("");
       setFechaPago(hoy);
       setTasaFecha(null);
     }, 200);
@@ -327,6 +330,20 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
                     if (error) setError("");
                   }}
                 />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="pagado_por">Pagado por (opcional — si paga un inquilino o tercero)</Label>
+                <Input
+                  id="pagado_por"
+                  name="pagado_por"
+                  maxLength={80}
+                  placeholder="Déjalo vacío si paga el propietario"
+                  value={pagadoPor}
+                  onChange={(e) => setPagadoPor(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Si cancelas como inquilino o tercero, escribe tu nombre para que aparezca en el comprobante junto al del propietario.
+                </p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="receipt">Comprobante (foto/captura)</Label>

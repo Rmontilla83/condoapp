@@ -13,6 +13,7 @@ import { emailsDeUnidad, marcaDeOrg } from "@/lib/email/recipients";
 import { formatoMonedaCorreo, pagoAprobado } from "@/lib/email/templates";
 import { todayInTimeZone, zonedToISO } from "@/lib/utils";
 import { usd } from "@/lib/format";
+import { adjuntarPagadoPor, normalizarPagadoPor } from "@/lib/pagado-por";
 
 type Resultado = { error: string } | { success: true; mensaje?: string; comprobante?: string };
 
@@ -79,6 +80,7 @@ export async function registrarPagoRecibido(fd: FormData): Promise<Resultado> {
   const referencia = String(fd.get("referencia") ?? "").trim().slice(0, 60) || null;
   const fecha = String(fd.get("fecha") ?? "") || todayInTimeZone(tz);
   const nota = String(fd.get("nota") ?? "").trim().slice(0, 200) || null;
+  const pagadoPor = normalizarPagadoPor(String(fd.get("pagado_por") ?? ""));
 
   if (!(await unidadDelCondominio(db, unitId, orgId))) return { error: "Esa unidad no es de este condominio." };
   if (!(escrito > 0)) return { error: "Escribe un monto mayor que cero." };
@@ -163,7 +165,10 @@ export async function registrarPagoRecibido(fd: FormData): Promise<Resultado> {
       status: "approved",
       reviewed_by: profile.id,
       reviewed_at: new Date().toISOString(),
-      notes: nota ? `Registrado por la administración. ${nota}` : "Registrado por la administración",
+      notes: adjuntarPagadoPor(
+        nota ? `Registrado por la administración. ${nota}` : "Registrado por la administración",
+        pagadoPor,
+      ),
       currency_paid: c.currency,
       payment_group_id: grupo,
       exchange_rate: tasa,
@@ -194,7 +199,10 @@ export async function registrarPagoRecibido(fd: FormData): Promise<Resultado> {
         unit_id: unitId,
         amount: resta,
         kind: "deposit",
-        note: `Pago recibido${referencia ? ` (ref. ${referencia})` : ""}: ${filas.length ? "excedente sobre los recibos pendientes" : "pago adelantado, sin recibos pendientes"}`,
+        note: adjuntarPagadoPor(
+          `Pago recibido${referencia ? ` (ref. ${referencia})` : ""}: ${filas.length ? "excedente sobre los recibos pendientes" : "pago adelantado, sin recibos pendientes"}`,
+          pagadoPor,
+        ),
         created_by: profile.id,
         payment_method: metodo,
         reference: referencia,
@@ -260,7 +268,16 @@ export async function registrarPagoRecibido(fd: FormData): Promise<Resultado> {
     orgId,
     actorId: profile.id,
     evento: "payment_registered",
-    datos: { unit_id: unitId, monto, ...(montoBs != null ? { bolivares: montoBs, tasa } : {}), metodo, referencia, recibos: filas.length, saldo_a_favor: resta },
+    datos: {
+      unit_id: unitId,
+      monto,
+      ...(montoBs != null ? { bolivares: montoBs, tasa } : {}),
+      metodo,
+      referencia,
+      recibos: filas.length,
+      saldo_a_favor: resta,
+      ...(pagadoPor ? { pagado_por: pagadoPor } : {}),
+    },
   });
 
   refrescar(unitId);

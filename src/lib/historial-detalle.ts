@@ -54,6 +54,7 @@ export const ETIQUETA: Record<string, string> = {
   role: "Como",
   rol: "Como",
   por: "Hecho por",
+  pagado_por: "Pagado por",
   comentario: "Comentario",
 };
 

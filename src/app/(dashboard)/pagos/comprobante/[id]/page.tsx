@@ -11,6 +11,7 @@ import { todayInTimeZone } from "@/lib/utils";
 import { estadoDeCuenta } from "@/lib/contabilidad/estado-cuenta";
 import { Dato, Documento } from "@/components/documentos/documento";
 import { EnviarDocumento } from "@/components/documentos/enviar-documento";
+import { extraerPagadoPor } from "@/lib/pagado-por";
 
 type Fila = {
   id: string;
@@ -24,11 +25,14 @@ type Fila = {
   status: string;
   rejection_reason: string | null;
   payment_group_id: string | null;
+  notes: string | null;
+  paid_by: string | null;
+  profiles: { full_name: string | null } | { full_name: string | null }[] | null;
   invoices: { id: string; unit_id: string; organization_id: string; description: string; receipt_number: number | null; amount: number; paid_amount: number | null; status: string } | null;
 };
 
 const CAMPOS =
-  "id, amount, amount_bs, exchange_rate, payment_method, reference, paid_at, created_at, status, rejection_reason, payment_group_id, invoices!inner(id, unit_id, organization_id, description, receipt_number, amount, paid_amount, status)";
+  "id, amount, amount_bs, exchange_rate, payment_method, reference, paid_at, created_at, status, rejection_reason, payment_group_id, notes, paid_by, profiles:paid_by(full_name), invoices!inner(id, unit_id, organization_id, description, receipt_number, amount, paid_amount, status)";
 
 /**
  * Comprobante de pago: lo que el condominio recibió en UN pago, con sus
@@ -59,20 +63,21 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
   if (!filas.some((f) => f.id === base.id)) filas.push(base);
   filas.sort((a, b) => (a.invoices!.receipt_number ?? 0) - (b.invoices!.receipt_number ?? 0) || a.invoices!.description.localeCompare(b.invoices!.description));
 
-  const [membrete, cuenta, { data: unidad }, { data: telDuenos }] = await Promise.all([
+  const [membrete, cuenta, { data: unidad }, { data: miembrosUnidad }] = await Promise.all([
     membreteDe(recibo.organization_id),
     estadoDeCuenta(db, recibo.unit_id),
     db.from("units").select("unit_number, block").eq("id", recibo.unit_id).maybeSingle(),
-    db.from("unit_members").select("profiles(phone)").eq("unit_id", recibo.unit_id).eq("role", "owner").eq("active", true),
+    db.from("unit_members").select("profile_id, role, profiles(full_name, phone)").eq("unit_id", recibo.unit_id).in("role", ["owner", "tenant"]).eq("active", true),
   ]);
   const telefonoDueno =
-    (telDuenos ?? [])
+    (miembrosUnidad ?? [])
+      .filter((d) => d.role === "owner")
       .map((d) => ((Array.isArray(d.profiles) ? d.profiles[0] : d.profiles) as { phone?: string | null } | null)?.phone)
       .find(Boolean) ?? null;
   const hoy = todayInTimeZone(membrete.timezone);
   // Si el pago fue mayor que lo pendiente, el resto quedó como saldo a favor.
   const { data: adelanto } = base.payment_group_id
-    ? await db.from("unit_credits").select("amount, amount_bs").eq("payment_group_id", base.payment_group_id).eq("kind", "deposit").maybeSingle()
+    ? await db.from("unit_credits").select("amount, amount_bs, note").eq("payment_group_id", base.payment_group_id).eq("kind", "deposit").maybeSingle()
     : { data: null };
   const aFavor = Number(adelanto?.amount ?? 0);
   const total = Math.round((filas.reduce((s, f) => s + Number(f.amount), 0) + aFavor) * 100) / 100;
@@ -80,6 +85,20 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
   const totalBs = conBs ? Math.round((filas.reduce((s, f) => s + Number(f.amount_bs), 0) + Number(adelanto?.amount_bs ?? 0)) * 100) / 100 : null;
   const tasaPago = base.exchange_rate != null ? Number(base.exchange_rate) : null;
   const propietarios = (cuenta?.propietarios ?? []).map((p) => p.nombre).filter(Boolean).join(", ");
+  // Quién realizó efectivamente el pago (inquilino o tercero): primero etiqueta explícita,
+  // y si fue reportado desde la app por un inquilino de la unidad, su nombre de perfil.
+  const pagadoPorNota =
+    filas.map((f) => extraerPagadoPor(f.notes)).find(Boolean) ??
+    extraerPagadoPor((adelanto?.note as string | null) ?? null);
+  const rolesDelPagador = base.paid_by
+    ? (miembrosUnidad ?? []).filter((m) => m.profile_id === base.paid_by).map((m) => m.role as string)
+    : [];
+  const nombrePagadorPerfil = (
+    (Array.isArray(base.profiles) ? base.profiles[0] : base.profiles) as { full_name?: string | null } | null
+  )?.full_name?.trim() || null;
+  const pagadoPor =
+    pagadoPorNota ??
+    (rolesDelPagador.length > 0 && rolesDelPagador.every((r) => r === "tenant") ? nombrePagadorPerfil : null);
   const etiquetaUnidad = unidad ? `${unidad.block ? `${unidad.block as string} · ` : ""}${unidad.unit_number as string}` : "—";
   const conceptos = [...filas.map((f) => f.invoices!.description), ...(aFavor > 0 ? ["saldo a favor para el próximo recibo"] : [])].join("; ");
   const esAdmin = isAdminRole(profile);
@@ -89,6 +108,7 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
   const basePortal = process.env.NEXT_PUBLIC_PORTAL_URL ?? "https://portal.atryum.net";
   const mensajeWa = [
     `Hola${propietarios ? ` ${propietarios}` : ""}, te compartimos tu comprobante de pago de ${membrete.nombre} (${etiquetaUnidad}):`,
+    ...(pagadoPor ? [`• Pagado por: ${pagadoPor}`] : []),
     `• Monto recibido: ${usd(total)} USD${totalBs != null ? ` (${bs(totalBs)})` : ""}`,
     `• Concepto: ${conceptos}`,
     `• Fecha: ${fechaLarga(base.paid_at, membrete.timezone)}`,
@@ -114,10 +134,22 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
         <Dato etiqueta="UNIDAD">{etiquetaUnidad}</Dato>
         <Dato etiqueta="PROPIETARIO">{propietarios || "—"}</Dato>
         <Dato etiqueta="REGISTRADO EL">{fechaLarga(base.created_at, membrete.timezone)}</Dato>
+        {pagadoPor && <Dato etiqueta="PAGADO POR">{pagadoPor}</Dato>}
       </dl>
 
       <p className="mt-7 text-[15px] leading-relaxed">
-        Hemos recibido{propietarios ? <> de <strong>{propietarios}</strong></> : null}, por la unidad <strong>{etiquetaUnidad}</strong>, la cantidad de{" "}
+        Hemos recibido
+        {pagadoPor ? (
+          <>
+            {" "}de <strong>{pagadoPor}</strong>
+            {propietarios ? (
+              <> (por cuenta del propietario <strong>{propietarios}</strong>)</>
+            ) : null}
+          </>
+        ) : propietarios ? (
+          <> de <strong>{propietarios}</strong></>
+        ) : null}
+        , por la unidad <strong>{etiquetaUnidad}</strong>, la cantidad de{" "}
         <strong>
           {montoEnLetras(total)} ({usd(total)})
         </strong>

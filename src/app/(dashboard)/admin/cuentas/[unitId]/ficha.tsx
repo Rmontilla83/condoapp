@@ -18,6 +18,7 @@ import { NotasDeLaUnidad, type NotaDeUnidad } from "./notas";
 import { ESTADOS_CENSO, type EstadoCenso } from "@/lib/censo";
 import { EVENTOS, type EventoHistorial } from "@/lib/historial";
 import { partesDelDetalle } from "@/lib/historial-detalle";
+import { extraerPagadoPor, limpiarEtiquetasNota } from "@/lib/pagado-por";
 
 const fechaCorta = (d: string) =>
   new Date(`${d}T12:00:00Z`).toLocaleDateString("es-VE", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
@@ -164,6 +165,7 @@ export async function FichaDeLaUnidad({ unitId, origen }: { unitId: string; orig
 
   const masAntigua = cuenta.abiertas.find((c) => c.vence < hoy);
   const dueno = cuenta.propietarios[0];
+  const inquilinos = personas.filter((p) => p.rol === "tenant" && p.nombre).map((p) => p.nombre);
 
   return (
     <div className="space-y-8">
@@ -189,6 +191,7 @@ export async function FichaDeLaUnidad({ unitId, origen }: { unitId: string; orig
               deudaVencida={Math.round(vencido * 100) / 100}
               tieneConvenio={!!convenio}
               pendientesRevision={pendientesRevision}
+              inquilinos={inquilinos}
             />
             <Link
               href={`/estado-de-cuenta/${unitId}`}
@@ -423,12 +426,20 @@ export async function FichaDeLaUnidad({ unitId, origen }: { unitId: string; orig
         <section className="space-y-3" data-print-hide>
           <h2 className="font-display text-[19px] text-marine-deep">Pagos adelantados y saldo a favor</h2>
           <ul className="divide-y divide-border rounded-2xl border border-border bg-card px-4">
-            {(adelantos ?? []).map((a) => (
+            {(adelantos ?? []).map((a) => {
+              const pagadoPorAdelanto = extraerPagadoPor(a.note as string | null);
+              const notaLimpia = limpiarEtiquetasNota(a.note as string | null);
+              return (
               <li key={a.id as string} className="flex flex-wrap items-center justify-between gap-3 py-3 text-[14px]">
                 <span className="min-w-0 text-marine-deep">
                   {fechaCorta(((a.paid_at ?? a.created_at) as string).slice(0, 10))}
                   <span className="ml-2 tabular-nums">{usd(Number(a.amount))}</span>
-                  <span className="ml-2 text-mute">{(a.note as string | null) ?? ""}</span>
+                  {pagadoPorAdelanto && (
+                    <span className="ml-2 inline-block rounded bg-frost px-1.5 py-0.5 text-[12px] font-medium text-marine-deep">
+                      Pagado por {pagadoPorAdelanto}
+                    </span>
+                  )}
+                  {notaLimpia && <span className="ml-2 text-mute">{notaLimpia}</span>}
                 </span>
                 <Link
                   href={`/pagos/comprobante/saldo/${a.id as string}`}
@@ -437,7 +448,8 @@ export async function FichaDeLaUnidad({ unitId, origen }: { unitId: string; orig
                   Comprobante
                 </Link>
               </li>
-            ))}
+              );
+            })}
           </ul>
           <p className="text-[12px] text-mute">
             Un pago que llega antes de que exista el recibo queda como saldo a favor y se descuenta solo del próximo recibo que se emita.

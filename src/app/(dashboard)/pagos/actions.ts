@@ -21,6 +21,7 @@ import { notificar } from "@/lib/notificaciones";
 import { formatoMonedaCorreo, pagoAprobado, pagoRechazado } from "@/lib/email/templates";
 import { emailsDeUnidad, emailDePerfil, marcaDeOrg } from "@/lib/email/recipients";
 import { DEFAULT_TIME_ZONE, todayInTimeZone, zonedToISO } from "@/lib/utils";
+import { adjuntarPagadoPor, extraerPagadoPor, normalizarPagadoPor } from "@/lib/pagado-por";
 
 /** Tasa BCV vigente en una fecha (la última publicada hasta ese día). */
 async function tasaEnFecha(orgId: string, fecha: string): Promise<number | null> {
@@ -73,6 +74,7 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
   const method = (formData.get("method") as string) || "transfer";
   const photo = formData.get("receipt") as File;
   const paidDateRaw = (formData.get("paid_date") as string)?.trim() || "";
+  let pagadoPor = normalizarPagadoPor(formData.get("pagado_por") as string | null);
 
   // La misma regla que aplica el diálogo, pero acá, que es donde vale: el
   // cliente puede tener el bundle viejo, o alguien puede llamar la acción
@@ -216,6 +218,21 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
     tasa = (await tasaEnFecha(profile.organization_id as string, fechaPago)) ?? 0;
   }
 
+  // Si no escribieron «Pagado por» y quien reporta es inquilino (no propietario) de la unidad,
+  // dejamos su nombre automáticamente para que su comprobante lo certifique.
+  if (!pagadoPor && profile.full_name) {
+    const { data: rolesUnidad } = await createAdminClient()
+      .from("unit_members")
+      .select("role")
+      .in("unit_id", unidadesDelPago)
+      .eq("profile_id", profile.id)
+      .eq("active", true);
+    const roles = (rolesUnidad ?? []).map((r) => r.role as string);
+    if (roles.length > 0 && roles.every((r) => r === "tenant")) {
+      pagadoPor = normalizarPagadoPor(profile.full_name);
+    }
+  }
+
   const txInserts = invoices.map((inv, idx) => {
     const montoFila = abonoParcial ?? pendienteDe(inv);
     const esUltima = idx === invoices.length - 1;
@@ -223,6 +240,7 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
       esUltima && excedenteAdelanto > 0
         ? `[ADELANTO:${excedenteAdelanto.toFixed(2)}] Incluye $${excedenteAdelanto.toFixed(2)} de adelanto a saldo a favor`
         : null;
+    const notaFinal = adjuntarPagadoPor(notaAdelanto, pagadoPor);
     return {
       invoice_id: inv.id as string,
       // Lo que falta de la cuota, o el abono. Nunca más que el pendiente de la cuota:
@@ -236,7 +254,7 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
       paid_at: paidAt,
       status: "pending" as const,
       payment_group_id: groupId,
-      notes: notaAdelanto,
+      notes: notaFinal,
       // `amount_bs` y `exchange_rate` son la EQUIVALENCIA del día del pago.
       amount_bs: tasa > 0 ? Math.round(montoFila * tasa * 100) / 100 : null,
       currency_paid: inv.currency as string,
@@ -318,13 +336,17 @@ export async function approvePayment(transactionId: string) {
   const invRel = (Array.isArray(tx.invoices) ? tx.invoices[0] : tx.invoices) as { unit_id?: string } | null;
   if (excedente > 0 && invRel?.unit_id) {
     const tasaTx = tx.exchange_rate ? Number(tx.exchange_rate) : null;
+    const pagadoPorTx = extraerPagadoPor(tx.notes as string | null);
     const { error: credErr } = await supabase.from("unit_credits").insert({
       organization_id: profile.organization_id,
       unit_id: invRel.unit_id,
       amount: excedente,
       currency: tx.currency,
       kind: "deposit",
-      note: `Adelanto aprobado${tx.reference ? ` (ref. ${tx.reference})` : ""}: excedente del pago reportado por el propietario`,
+      note: adjuntarPagadoPor(
+        `Adelanto aprobado${tx.reference ? ` (ref. ${tx.reference})` : ""}: excedente del pago reportado por el residente`,
+        pagadoPorTx,
+      ),
       created_by: profile.id,
       payment_method: tx.payment_method,
       reference: tx.reference,

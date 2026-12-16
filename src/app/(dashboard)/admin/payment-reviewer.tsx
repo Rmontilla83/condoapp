@@ -10,6 +10,7 @@ import {
   MAX_REASON_LENGTH,
 } from "@/lib/rejection-reasons";
 import { approvePayment, rejectPayment } from "../pagos/actions";
+import { extraerPagadoPor } from "@/lib/pagado-por";
 
 interface PendingPayment {
   id: string;
@@ -260,6 +261,11 @@ export function PaymentReviewer({ payments }: { payments: PendingPayment[] }) {
                     {" · "}
                     {new Date(p.paid_at).toLocaleDateString("es-VE", { day: "numeric", month: "short" })}
                   </p>
+                  {extraerPagadoPor(p.notes) && (
+                    <p className="mt-1 inline-block mr-1.5 rounded-md bg-frost px-2 py-0.5 text-[11.5px] font-medium text-marine-deep">
+                      Pagado por: {extraerPagadoPor(p.notes)}
+                    </p>
+                  )}
                   {adelantoDe(p.notes) > 0 && (
                     <p className="mt-1 inline-block rounded-md bg-cyan/10 px-2 py-0.5 text-[11.5px] font-medium text-cyan-ink">
                       + {usd(adelantoDe(p.notes))} de adelanto a saldo a favor (comprobante total:{" "}

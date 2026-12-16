@@ -8,6 +8,7 @@ import { PrintButton } from "./print-button";
 import { Volver } from "@/components/volver";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ContactoDeLaUnidad, type PersonaDeLaUnidad } from "@/app/(dashboard)/admin/cuentas/[unitId]/contacto";
+import { extraerPagadoPor } from "@/lib/pagado-por";
 import type { Organization } from "@/types/database";
 
 /**
@@ -51,7 +52,7 @@ export default async function ConstanciaPage({
     supabase
       .from("transactions")
       .select(
-        "id, amount, amount_bs, currency_paid, exchange_rate, payment_method, reference, paid_at, reviewed_at, paid_by, profiles:paid_by(full_name)",
+        "id, amount, amount_bs, currency_paid, exchange_rate, payment_method, reference, paid_at, reviewed_at, paid_by, notes, profiles:paid_by(full_name)",
       )
       .eq("invoice_id", id)
       .eq("status", "approved")
@@ -155,17 +156,28 @@ export default async function ConstanciaPage({
       | null
       | undefined;
 
+  // Miembros activos de la unidad: siempre obtenemos el nombre del propietario para la
+  // constancia; los datos de contacto para envío solo se pasan a la administración.
+  const { data: miembrosUnidad } = await createAdminClient()
+    .from("unit_members")
+    .select("role, profiles(full_name, email, phone)")
+    .eq("unit_id", invoice.unit_id as string)
+    .in("role", ["owner", "tenant"])
+    .eq("active", true)
+    .order("role");
+  const propietarios = (miembrosUnidad ?? [])
+    .filter((m) => m.role === "owner")
+    .map((m) => ((Array.isArray(m.profiles) ? m.profiles[0] : m.profiles) as { full_name?: string } | null)?.full_name)
+    .filter(Boolean)
+    .join(", ");
+  const pagadoPorNota = extraerPagadoPor((pago as { notes?: string | null }).notes);
+  const pagadoPor = pagadoPorNota || pagador?.full_name || null;
+
   // Envío a mano, solo para la administración: a quién escribirle y el resumen ya redactado.
   // Sale del WhatsApp o del correo de quien administra, no de Atryum.
   let personas: PersonaDeLaUnidad[] = [];
   if (esAdminDelCondo) {
-    const { data: miembros } = await createAdminClient()
-      .from("unit_members")
-      .select("role, profiles(full_name, email, phone)")
-      .eq("unit_id", invoice.unit_id as string)
-      .eq("active", true)
-      .order("role");
-    personas = (miembros ?? []).map((m) => {
+    personas = (miembrosUnidad ?? []).map((m) => {
       const p = (Array.isArray(m.profiles) ? m.profiles[0] : m.profiles) as { full_name?: string; email?: string; phone?: string } | null;
       return {
         nombre: p?.full_name ?? "",
@@ -180,6 +192,7 @@ export default async function ConstanciaPage({
   const resumen = [
     `te confirmamos el pago del apartamento ${etiquetaUnidad} en ${org?.name ?? "el condominio"}.`,
     "",
+    ...(pagadoPorNota ? [`Pagado por: ${pagadoPorNota}`] : []),
     `Concepto: ${invoice.description as string}`,
     `Monto: ${usd(Number(invoice.amount), invoice.currency as string)}${equivalencia && !equivalencia.referencial ? ` (${bs(equivalencia.monto)} a tasa ${tasa(equivalencia.tasa)})` : ""}`,
     `Fecha del pago: ${fmtFecha(pago.paid_at)}`,
@@ -236,6 +249,8 @@ export default async function ConstanciaPage({
             {unidad?.unit_number ?? "—"}
             {unidad?.block ? ` · ${unidad.block}` : ""}
           </Fila>
+          {propietarios && <Fila label="PROPIETARIO">{propietarios}</Fila>}
+          {pagadoPor && <Fila label="PAGADO POR">{pagadoPor}</Fila>}
           <Fila label="CONCEPTO">{invoice.description as string}</Fila>
           <Fila label="VENCIMIENTO">{fmtFecha(`${invoice.due_date}T12:00:00Z`)}</Fila>
           <Fila label="FECHA DEL PAGO">{fmtFecha(pago.paid_at)}</Fila>
@@ -246,7 +261,6 @@ export default async function ConstanciaPage({
           <Fila label="REFERENCIA">
             <span className="font-mono">{pago.reference || "—"}</span>
           </Fila>
-          {pagador?.full_name && <Fila label="PAGADO POR">{pagador.full_name}</Fila>}
         </dl>
 
         <div className="py-6 space-y-2">

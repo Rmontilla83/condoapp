@@ -10,6 +10,7 @@ import { todayInTimeZone } from "@/lib/utils";
 import { Dato, Documento } from "@/components/documentos/documento";
 import { EnviarDocumento } from "@/components/documentos/enviar-documento";
 import { nombreDelMes, type CategoriaDeGasto } from "@/lib/cobranza/relacion-gastos";
+import { extraerPagadoPor } from "@/lib/pagado-por";
 
 /**
  * Recibo de condominio. Con su número correlativo y, por la migration 052,
@@ -28,16 +29,21 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
     .maybeSingle();
   if (!r || !(await puedeVerUnidad(profile, r.unit_id as string))) notFound();
 
-  const [membrete, { data: pagos }, { data: nota }, { data: duenos }, { data: gruposOrg }] = await Promise.all([
+  const [membrete, { data: pagos }, { data: nota }, { data: miembrosUnidad }, { data: gruposOrg }] = await Promise.all([
     membreteDe(r.organization_id as string),
     db
       .from("transactions")
-      .select("id, amount, payment_method, reference, paid_at, reviewed_at, exchange_rate, amount_bs")
+      .select("id, amount, payment_method, reference, paid_at, reviewed_at, exchange_rate, amount_bs, notes")
       .eq("invoice_id", id)
       .eq("status", "approved")
       .order("paid_at"),
     db.from("credit_notes").select("number, reason, created_at").eq("invoice_id", id).maybeSingle(),
-    db.from("unit_members").select("profiles(full_name, phone)").eq("unit_id", r.unit_id as string).eq("role", "owner").eq("active", true),
+    db
+      .from("unit_members")
+      .select("role, profiles(full_name, phone)")
+      .eq("unit_id", r.unit_id as string)
+      .in("role", ["owner", "tenant"])
+      .eq("active", true),
     db
       .from("charge_groups")
       .select("name, aliquot, charge_group_members(unit_id, weight)")
@@ -46,11 +52,20 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
       .not("aliquot", "is", null),
   ]);
   const u = (Array.isArray(r.units) ? r.units[0] : r.units) as { unit_number: string; block: string | null; aliquot: number | null } | null;
-  const perfilesDuenos = (duenos ?? [])
-    .map((d) => (Array.isArray(d.profiles) ? d.profiles[0] : d.profiles) as { full_name: string | null; phone?: string | null } | null)
+  const extraerPerfil = (m: { profiles: unknown }) =>
+    (Array.isArray(m.profiles) ? m.profiles[0] : m.profiles) as { full_name: string | null; phone?: string | null } | null;
+  const perfilesDuenos = (miembrosUnidad ?? [])
+    .filter((m) => m.role === "owner")
+    .map(extraerPerfil)
     .filter((p): p is { full_name: string | null; phone?: string | null } => Boolean(p));
   const propietarios = perfilesDuenos
     .map((p) => p.full_name)
+    .filter(Boolean)
+    .join(", ");
+  const inquilinos = (miembrosUnidad ?? [])
+    .filter((m) => m.role === "tenant")
+    .map(extraerPerfil)
+    .map((p) => p?.full_name)
     .filter(Boolean)
     .join(", ");
   const telefonoDueno = perfilesDuenos.find((p) => p.phone)?.phone ?? null;
@@ -131,6 +146,7 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-4">
         <Dato etiqueta="UNIDAD">{u ? `${u.block ? `${u.block} · ` : ""}${u.unit_number}` : "—"}</Dato>
         <Dato etiqueta="PROPIETARIO">{propietarios || "—"}</Dato>
+        {inquilinos && <Dato etiqueta="INQUILINO">{inquilinos}</Dato>}
         {u?.aliquot != null && (
           <Dato etiqueta="ALÍCUOTA">
             {Number(u.aliquot).toLocaleString("es-VE", { maximumFractionDigits: 6 })} %
@@ -263,6 +279,11 @@ export default async function ReciboPage({ params }: { params: Promise<{ id: str
                   <td className="py-2 pr-2">
                     {PAYMENT_METHOD_LABELS[p.payment_method as string] ?? "Pago"}
                     {p.reference && p.payment_method !== "credit" ? ` · Ref. ${p.reference as string}` : ""}
+                    {extraerPagadoPor(p.notes as string | null) ? (
+                      <span className="block text-[11.5px] text-mute">
+                        Pagado por: {extraerPagadoPor(p.notes as string | null)}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="py-2 text-right tabular-nums whitespace-nowrap">
                     {usd(Number(p.amount))}

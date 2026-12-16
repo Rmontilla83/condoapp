@@ -29,16 +29,18 @@ export function AccionesCuenta({
   deudaVencida,
   tieneConvenio,
   pendientesRevision = [],
+  inquilinos = [],
 }: {
   unitId: string;
   hoy: string;
   deudaVencida: number;
   tieneConvenio: boolean;
   pendientesRevision?: PendienteRevision[];
+  inquilinos?: string[];
 }) {
   return (
     <>
-      <RegistrarPago unitId={unitId} hoy={hoy} pendientesRevision={pendientesRevision} />
+      <RegistrarPago unitId={unitId} hoy={hoy} pendientesRevision={pendientesRevision} inquilinos={inquilinos} />
       {!tieneConvenio && deudaVencida > 0 && <NuevoConvenio unitId={unitId} hoy={hoy} deudaVencida={deudaVencida} />}
     </>
   );
@@ -48,10 +50,12 @@ function RegistrarPago({
   unitId,
   hoy,
   pendientesRevision = [],
+  inquilinos = [],
 }: {
   unitId: string;
   hoy: string;
   pendientesRevision?: PendienteRevision[];
+  inquilinos?: string[];
 }) {
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
@@ -64,6 +68,7 @@ function RegistrarPago({
   const [fecha, setFecha] = useState(hoy);
   const [tasa, setTasa] = useState<number | null>(null);
   const [confirmarConPendientes, setConfirmarConPendientes] = useState(false);
+  const [pagadoPor, setPagadoPor] = useState("");
 
   // La equivalencia se calcula con la tasa BCV del día del pago, no con la de hoy.
   useEffect(() => {
@@ -93,6 +98,7 @@ function RegistrarPago({
         if (!v) {
           setError(null);
           setConfirmarConPendientes(false);
+          setPagadoPor("");
           if (ok) window.location.reload();
         }
       }}
@@ -216,6 +222,50 @@ function RegistrarPago({
               <span className={etiqueta}>Referencia {metodo === "cash" ? "(opcional)" : ""}</span>
               <input name="referencia" className={campo} placeholder="Número de la operación bancaria" />
             </label>
+            <div className="space-y-1.5">
+              <label className="block space-y-1">
+                <span className={etiqueta}>Pagado por — inquilino o tercero (opcional)</span>
+                <input
+                  name="pagado_por"
+                  value={pagadoPor}
+                  onChange={(e) => setPagadoPor(e.target.value)}
+                  maxLength={80}
+                  className={campo}
+                  placeholder="Déjalo vacío si pagó el propietario"
+                />
+              </label>
+              {inquilinos.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11.5px] text-mute">Inquilino registrado:</span>
+                  {inquilinos.map((nombre) => (
+                    <button
+                      key={nombre}
+                      type="button"
+                      onClick={() => setPagadoPor(nombre)}
+                      className={`rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors ${
+                        pagadoPor === nombre
+                          ? "border-marine-deep bg-marine-deep text-frost"
+                          : "border-border bg-frost text-marine-deep hover:border-marine/50"
+                      }`}
+                    >
+                      {nombre}
+                    </button>
+                  ))}
+                  {pagadoPor && (
+                    <button
+                      type="button"
+                      onClick={() => setPagadoPor("")}
+                      className="text-[11.5px] text-mute hover:text-marine-deep underline"
+                    >
+                      Quitar
+                    </button>
+                  )}
+                </div>
+              )}
+              <p className="text-[11.5px] text-mute">
+                Si lo llenas, el comprobante mostrará al propietario y debajo «Pagado por» con este nombre.
+              </p>
+            </div>
             <label className="block space-y-1">
               <span className={etiqueta}>Nota (opcional)</span>
               <input name="nota" className={campo} placeholder="Ej.: recibido en la oficina por la administradora" />

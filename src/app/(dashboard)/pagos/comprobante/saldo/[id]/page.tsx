@@ -9,6 +9,7 @@ import { PAYMENT_METHOD_LABELS } from "@/lib/labels";
 import { todayInTimeZone } from "@/lib/utils";
 import { estadoDeCuenta } from "@/lib/contabilidad/estado-cuenta";
 import { Dato, Documento } from "@/components/documentos/documento";
+import { extraerPagadoPor } from "@/lib/pagado-por";
 
 /**
  * Comprobante de un pago adelantado: el dinero entró, pero no había un recibo
@@ -47,6 +48,7 @@ export default async function ComprobanteDeSaldoPage({ params }: { params: Promi
   const referencia = (c.reference as string | null) ?? ((c.note as string | null) ?? "").match(/\(ref\. ([^)]+)\)/)?.[1] ?? null;
   const metodo = c.payment_method ? (PAYMENT_METHOD_LABELS[c.payment_method as string] ?? "Pago") : "Pago";
   const propietarios = (cuenta?.propietarios ?? []).map((p) => p.nombre).filter(Boolean).join(", ");
+  const pagadoPor = extraerPagadoPor((c.note as string | null) ?? null);
   const etiquetaUnidad = unidad ? `${unidad.block ? `${unidad.block as string} · ` : ""}${unidad.unit_number as string}` : "—";
   const volver = isAdminRole(profile)
     ? { href: `/admin/cuentas/${c.unit_id as string}`, texto: "Cuenta de la unidad" }
@@ -65,10 +67,22 @@ export default async function ComprobanteDeSaldoPage({ params }: { params: Promi
         <Dato etiqueta="UNIDAD">{etiquetaUnidad}</Dato>
         <Dato etiqueta="PROPIETARIO">{propietarios || "—"}</Dato>
         <Dato etiqueta="REGISTRADO EL">{fechaLarga(c.created_at as string, membrete.timezone)}</Dato>
+        {pagadoPor && <Dato etiqueta="PAGADO POR">{pagadoPor}</Dato>}
       </dl>
 
       <p className="mt-7 text-[15px] leading-relaxed">
-        Hemos recibido{propietarios ? <> de <strong>{propietarios}</strong></> : null}, por la unidad <strong>{etiquetaUnidad}</strong>, la cantidad de{" "}
+        Hemos recibido
+        {pagadoPor ? (
+          <>
+            {" "}de <strong>{pagadoPor}</strong>
+            {propietarios ? (
+              <> (por cuenta del propietario <strong>{propietarios}</strong>)</>
+            ) : null}
+          </>
+        ) : propietarios ? (
+          <> de <strong>{propietarios}</strong></>
+        ) : null}
+        , por la unidad <strong>{etiquetaUnidad}</strong>, la cantidad de{" "}
         <strong>
           {montoEnLetras(total)} ({usd(total)})
         </strong>
