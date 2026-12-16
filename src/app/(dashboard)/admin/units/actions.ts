@@ -255,6 +255,33 @@ export async function inviteUnitMember(params: {
   });
 
   if (otpError) {
+    const errMsg = (otpError.message ?? "").toLowerCase();
+    const esRateLimit =
+      otpError.status === 429 ||
+      errMsg.includes("seconds") ||
+      errMsg.includes("rate limit") ||
+      errMsg.includes("security purposes");
+
+    // Si la persona ya tenía cuenta (p. ej. vinculando una 2.ª o 3.ª unidad del mismo
+    // propietario o administradora en menos de 60 s), la unidad YA quedó vinculada arriba:
+    // no tiene sentido mostrar error rojo por el límite anti-spam de correos repetidos.
+    if (!ensureRes.created && esRateLimit) {
+      await logAuthEvent({
+        organization_id: unit.organization_id,
+        actor_id: access.profile.id,
+        target_email: email,
+        event: "unit_invite_sent",
+        payload: { unit_id: unitId, role, new_user: false, email_skipped_rate_limit: true },
+      });
+      revalidatePath("/admin/units");
+      revalidatePath("/mi-unidad");
+      return {
+        success: true,
+        mensaje:
+          "Unidad vinculada a la cuenta existente. El correo de acceso ya fue enviado hace menos de un minuto; al entrar verá todas sus unidades.",
+      };
+    }
+
     await logAuthEvent({
       organization_id: unit.organization_id,
       actor_id: access.profile.id,
@@ -275,7 +302,12 @@ export async function inviteUnitMember(params: {
 
   revalidatePath("/admin/units");
   revalidatePath("/mi-unidad");
-  return { success: true };
+  return {
+    success: true,
+    mensaje: ensureRes.created
+      ? "Invitación enviada por correo"
+      : "Unidad vinculada a la cuenta existente y correo de acceso enviado",
+  };
 }
 
 // ─────────────────────────────────────────────────────────

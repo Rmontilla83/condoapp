@@ -94,6 +94,11 @@ export async function registrarPagoRecibido(fd: FormData): Promise<Resultado> {
   const montoBs = enBolivares ? escrito : null;
   const monto = enBolivares ? r2(escrito / (tasa as number)) : escrito;
   if (!(monto > 0)) return { error: "Ese monto en bolívares no llega a un centavo de dólar." };
+  if (!enBolivares && monto >= 3000 && fd.get("confirmar_monto_alto") !== "1") {
+    return {
+      error: `Estás registrando ${usd(monto)} en dólares. Si ese monto es en bolívares, cambia «Recibido en» a Bolívares; si realmente son dólares, marca la casilla de confirmación.`,
+    };
+  }
 
   const { data: cuotas } = await db
     .from("invoices")

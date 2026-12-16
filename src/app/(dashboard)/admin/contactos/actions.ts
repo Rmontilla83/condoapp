@@ -358,7 +358,14 @@ export async function actualizarContacto(params: {
 
     if (existente && existente.id !== actual.profileId) {
       const vacia = await esCuentaVacia(db, existente as { id: string; email: string; role: string; organization_id: string | null });
-      if (!vacia) return { error: `${correoLimpio} ya lo usa otra cuenta.` };
+      if (!vacia) {
+        if (existente.organization_id === orgId) {
+          return {
+            error: `${correoLimpio} ya tiene cuenta en este condominio. Si esa misma persona (propietario, cónyuge o administradora) maneja varios apartamentos, vincúlalo desde Unidades → Gestionar → Invitar con ese mismo correo.`,
+          };
+        }
+        return { error: `${correoLimpio} ya lo usa otra cuenta.` };
+      }
       const { error: delErr } = await db.auth.admin.deleteUser(existente.id as string);
       if (delErr) return { error: `No se pudo liberar ${correoLimpio}: ${delErr.message}` };
       await db.from("auth_events").insert({

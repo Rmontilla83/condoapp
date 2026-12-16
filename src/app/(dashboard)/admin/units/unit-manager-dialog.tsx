@@ -130,15 +130,16 @@ export function UnitManagerDialog({
     showFeedback(hecho ? "ok" : "error", hecho ? (hechoMsg ?? `Código ${texto} copiado`) : "No se pudo copiar. Toca el código para marcarlo entero y cópialo a mano.");
   }
 
-  function run(fn: () => Promise<{ error?: string; success?: boolean }>, successMsg: string) {
+  function run(fn: () => Promise<{ error?: string; success?: boolean; mensaje?: string }>, successMsg: string) {
     startTransition(async () => {
       const res = await fn();
       if (res.error) {
         showFeedback("error", res.error);
       } else {
-        showFeedback("ok", successMsg);
+        const msg = res.mensaje || successMsg;
+        showFeedback("ok", msg);
         try {
-          sessionStorage.setItem(CLAVE_ABIERTO, JSON.stringify({ id: unit.id, tab, msg: successMsg }));
+          sessionStorage.setItem(CLAVE_ABIERTO, JSON.stringify({ id: unit.id, tab, msg }));
         } catch {
           // Si no se puede guardar, se recarga igual.
         }

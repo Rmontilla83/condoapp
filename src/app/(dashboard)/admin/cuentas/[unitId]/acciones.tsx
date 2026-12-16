@@ -68,6 +68,7 @@ function RegistrarPago({
   const [fecha, setFecha] = useState(hoy);
   const [tasa, setTasa] = useState<number | null>(null);
   const [confirmarConPendientes, setConfirmarConPendientes] = useState(false);
+  const [confirmarMontoAlto, setConfirmarMontoAlto] = useState(false);
   const [pagadoPor, setPagadoPor] = useState("");
 
   // La equivalencia se calcula con la tasa BCV del día del pago, no con la de hoy.
@@ -83,6 +84,7 @@ function RegistrarPago({
   }, [open, fecha]);
 
   const valor = Number(monto.replace(/\s/g, "").replace(",", "."));
+  const montoSospechosoUsd = moneda === "USD" && valor >= 3000;
   const equivalencia =
     valor > 0 && tasa
       ? moneda === "VES"
@@ -98,6 +100,7 @@ function RegistrarPago({
         if (!v) {
           setError(null);
           setConfirmarConPendientes(false);
+          setConfirmarMontoAlto(false);
           setPagadoPor("");
           if (ok) window.location.reload();
         }
@@ -133,6 +136,7 @@ function RegistrarPago({
             action={(fd) => {
               fd.set("unit_id", unitId);
               if (confirmarConPendientes) fd.set("confirmar_con_pendientes", "1");
+              if (confirmarMontoAlto) fd.set("confirmar_monto_alto", "1");
               setError(null);
               start(async () => {
                 const r = await registrarPagoRecibido(fd);
@@ -183,7 +187,15 @@ function RegistrarPago({
             <div className="grid grid-cols-2 gap-3">
               <label className="space-y-1">
                 <span className={etiqueta}>Recibido en</span>
-                <select name="moneda" value={moneda} onChange={(e) => setMoneda(e.target.value as "USD" | "VES")} className={campo}>
+                <select
+                  name="moneda"
+                  value={moneda}
+                  onChange={(e) => {
+                    setMoneda(e.target.value as "USD" | "VES");
+                    setConfirmarMontoAlto(false);
+                  }}
+                  className={campo}
+                >
                   <option value="USD">Dólares</option>
                   <option value="VES">Bolívares</option>
                 </select>
@@ -195,7 +207,18 @@ function RegistrarPago({
             </div>
             <label className="block space-y-1">
               <span className={etiqueta}>{moneda === "VES" ? "Monto en bolívares, como salió en el banco" : "Monto en dólares"}</span>
-              <input name="monto" inputMode="decimal" required value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} placeholder="0,00" />
+              <input
+                name="monto"
+                inputMode="decimal"
+                required
+                value={monto}
+                onChange={(e) => {
+                  setMonto(e.target.value);
+                  setConfirmarMontoAlto(false);
+                }}
+                className={campo}
+                placeholder="0,00"
+              />
             </label>
             <p className="rounded-lg bg-frost px-3 py-2 text-[13px] text-marine-deep">
               {tasa ? (
@@ -270,10 +293,45 @@ function RegistrarPago({
               <span className={etiqueta}>Nota (opcional)</span>
               <input name="nota" className={campo} placeholder="Ej.: recibido en la oficina por la administradora" />
             </label>
+            {montoSospechosoUsd && (
+              <div role="alert" className="space-y-2 rounded-xl border border-red-300 bg-red-50 p-3 text-[12.5px] text-red-950">
+                <p className="font-semibold">
+                  ¡Ojo! Estás registrando {usd(valor)} en DÓLARES.
+                </p>
+                <p>
+                  Si ese monto corresponde a <strong>bolívares</strong>, cambia «Recibido en» a Bolívares para que el sistema lo convierta a la tasa BCV y no genere un saldo a favor gigante.
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoneda("VES");
+                      setConfirmarMontoAlto(false);
+                    }}
+                    className="rounded-lg bg-marine-deep px-3 py-1.5 text-[12px] font-medium text-frost hover:bg-marine-deep/90"
+                  >
+                    Cambiar a Bolívares
+                  </button>
+                </div>
+                <label className="flex items-start gap-2 pt-1 text-[12px] font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={confirmarMontoAlto}
+                    onChange={(e) => setConfirmarMontoAlto(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-red-700"
+                  />
+                  <span>Confirmo que realmente se recibieron {usd(valor)} USD en dólares.</span>
+                </label>
+              </div>
+            )}
             <Aviso error={error} />
             <Button
               type="submit"
-              disabled={pending || (pendientesRevision.length > 0 && !confirmarConPendientes)}
+              disabled={
+                pending ||
+                (pendientesRevision.length > 0 && !confirmarConPendientes) ||
+                (montoSospechosoUsd && !confirmarMontoAlto)
+              }
               className="w-full"
             >
               {pending ? "Registrando…" : "Registrar y aplicar"}
