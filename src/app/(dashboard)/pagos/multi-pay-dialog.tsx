@@ -88,11 +88,14 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
 
   if (!target) return null;
 
-  const totalCuotas = target.invoices.reduce((s, i) => s + Number(i.amount), 0);
+  const totalCuotas = Math.round(target.invoices.reduce((s, i) => s + Number(i.amount), 0) * 100) / 100;
   const unaSola = target.invoices.length === 1;
-  const abonoNum = Number(montoAbono.replace(",", "."));
-  const abonoValido = abono && unaSola && abonoNum > 0 && abonoNum < totalCuotas;
-  const total = abonoValido ? Math.round(abonoNum * 100) / 100 : totalCuotas;
+  const abonoNum = Math.round(Number(montoAbono.replace(",", ".")) * 100) / 100;
+  const esAbonoParcial = abono && unaSola && abonoNum > 0 && abonoNum < totalCuotas;
+  const esPagoConAdelanto = abono && abonoNum > totalCuotas;
+  const excedente = esPagoConAdelanto ? Math.round((abonoNum - totalCuotas) * 100) / 100 : 0;
+  const abonoValido = esAbonoParcial || esPagoConAdelanto;
+  const total = abonoValido ? abonoNum : totalCuotas;
   const currency = target.invoices[0]?.currency ?? "USD";
   const mixedCurrency = new Set(target.invoices.map((i) => i.currency)).size > 1;
   const cargandoTasa = fechaPago !== hoy && tasaFecha?.fecha !== fechaPago;
@@ -122,7 +125,11 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
     }
 
     if (abono && !abonoValido) {
-      setError(`El abono tiene que ser mayor que cero y menor que ${usd(totalCuotas)}. Si pagas todo, desmarca «Pagar solo una parte».`);
+      setError(
+        unaSola
+          ? `Escribe un monto diferente a ${usd(totalCuotas)} (menor para abonar una parte, o mayor si pagaste de más para dejar saldo a favor).`
+          : `Con varias cuotas seleccionadas puedes escribir un monto mayor a ${usd(totalCuotas)} para dejar el excedente como saldo a favor. Para un abono parcial, selecciona solo la cuota más antigua.`,
+      );
       return;
     }
 
@@ -209,36 +216,47 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
               </p>
             )}
 
-            {unaSola && (
-              <div className="space-y-2 rounded-lg border border-border p-3">
-                <label className="flex items-center gap-2 text-[14px] text-marine-deep">
-                  <input
-                    type="checkbox"
-                    checked={abono}
-                    onChange={(e) => {
-                      setAbono(e.target.checked);
-                      if (error) setError("");
-                    }}
-                    className="h-4 w-4"
+            <div className="space-y-2 rounded-lg border border-border p-3">
+              <label className="flex items-center gap-2 text-[14px] text-marine-deep cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={abono}
+                  onChange={(e) => {
+                    setAbono(e.target.checked);
+                    if (error) setError("");
+                  }}
+                  className="h-4 w-4"
+                />
+                {unaSola ? "Pagar otro monto (abono parcial o adelanto)" : "Pagar más del total (dejar adelanto a saldo a favor)"}
+              </label>
+              {abono && (
+                <div className="space-y-1.5">
+                  <Input
+                    inputMode="decimal"
+                    placeholder={unaSola ? `Ej.: menos o más de ${usd(totalCuotas)} (${currency})` : `Monto mayor a ${usd(totalCuotas)} (${currency})`}
+                    value={montoAbono}
+                    onChange={(e) => setMontoAbono(e.target.value)}
+                    aria-label="Monto total transferido"
                   />
-                  Pagar solo una parte (abono)
-                </label>
-                {abono && (
-                  <div className="space-y-1">
-                    <Input
-                      inputMode="decimal"
-                      placeholder={`Monto en ${currency}, menos de ${usd(totalCuotas)}`}
-                      value={montoAbono}
-                      onChange={(e) => setMontoAbono(e.target.value)}
-                      aria-label="Monto del abono"
-                    />
-                    <p className="text-[12px] text-mute">
-                      El resto ({abonoValido ? usd(Math.round((totalCuotas - total) * 100) / 100) : "lo que falte"}) queda pendiente en la misma cuota.
+                  {esPagoConAdelanto ? (
+                    <p className="rounded-md bg-cyan/10 px-2.5 py-1.5 text-[12px] text-cyan-ink">
+                      <strong>{usd(totalCuotas)}</strong> cubrirán {unaSola ? "este recibo" : "estos recibos"} y{" "}
+                      <strong>{usd(excedente)}</strong> quedarán como <strong>saldo a favor</strong> al aprobarse.
                     </p>
-                  </div>
-                )}
-              </div>
-            )}
+                  ) : esAbonoParcial ? (
+                    <p className="text-[12px] text-mute">
+                      El resto ({usd(Math.round((totalCuotas - total) * 100) / 100)}) queda pendiente en la misma cuota.
+                    </p>
+                  ) : (
+                    <p className="text-[12px] text-mute">
+                      {unaSola
+                        ? "Escribe el monto exacto que pagaste en USD: si es menor queda como abono; si es mayor, el excedente queda como saldo a favor."
+                        : `Escribe el total transferido en ${currency} si pagaste más de ${usd(totalCuotas)} para dejar saldo a favor.`}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
 
             <PayToBlock
               accounts={bankAccounts}

@@ -58,11 +58,26 @@ export async function FichaDeLaUnidad({ unitId, origen }: { unitId: string; orig
       // Todo lo que se ha hecho sobre esta unidad. El tope es solo una red de seguridad.
       .limit(500),
   ]);
-  // Notas internas y recibos ya pagados (para sacar la constancia de cada uno).
-  const [{ data: notasCrudas }, { data: pagados }] = await Promise.all([
+  // Notas internas, recibos ya pagados y comprobantes pendientes de revisión.
+  const [{ data: notasCrudas }, { data: pagados }, { data: enRevisionCrudos }] = await Promise.all([
     db.from("unit_notas").select("id, texto, creada_en, creada_por, profiles(full_name)").eq("unit_id", unitId).is("retirada_en", null).order("creada_en", { ascending: false }).limit(50),
     db.from("invoices").select("id, description, amount, due_date").eq("unit_id", unitId).eq("status", "paid").order("due_date", { ascending: false }).limit(12),
+    db
+      .from("transactions")
+      .select("id, amount, reference, invoices!inner(unit_id, description)")
+      .eq("invoices.unit_id", unitId)
+      .eq("status", "pending")
+      .order("created_at", { ascending: false }),
   ]);
+  const pendientesRevision = (enRevisionCrudos ?? []).map((t) => {
+    const inv = (Array.isArray(t.invoices) ? t.invoices[0] : t.invoices) as { description?: string } | null;
+    return {
+      id: t.id as string,
+      amount: Number(t.amount),
+      reference: (t.reference as string | null) ?? null,
+      concepto: inv?.description ?? "Recibo",
+    };
+  });
   // Pagos que quedaron como saldo a favor: cada uno tiene su comprobante.
   const { data: adelantos } = await db
     .from("unit_credits")
@@ -173,6 +188,7 @@ export async function FichaDeLaUnidad({ unitId, origen }: { unitId: string; orig
               hoy={hoy}
               deudaVencida={Math.round(vencido * 100) / 100}
               tieneConvenio={!!convenio}
+              pendientesRevision={pendientesRevision}
             />
             <Link
               href={`/estado-de-cuenta/${unitId}`}

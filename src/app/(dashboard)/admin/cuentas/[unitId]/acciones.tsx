@@ -16,26 +16,43 @@ function Aviso({ error, ok }: { error?: string | null; ok?: string | null }) {
   return null;
 }
 
+export interface PendienteRevision {
+  id: string;
+  amount: number;
+  reference: string | null;
+  concepto: string;
+}
+
 export function AccionesCuenta({
   unitId,
   hoy,
   deudaVencida,
   tieneConvenio,
+  pendientesRevision = [],
 }: {
   unitId: string;
   hoy: string;
   deudaVencida: number;
   tieneConvenio: boolean;
+  pendientesRevision?: PendienteRevision[];
 }) {
   return (
     <>
-      <RegistrarPago unitId={unitId} hoy={hoy} />
+      <RegistrarPago unitId={unitId} hoy={hoy} pendientesRevision={pendientesRevision} />
       {!tieneConvenio && deudaVencida > 0 && <NuevoConvenio unitId={unitId} hoy={hoy} deudaVencida={deudaVencida} />}
     </>
   );
 }
 
-function RegistrarPago({ unitId, hoy }: { unitId: string; hoy: string }) {
+function RegistrarPago({
+  unitId,
+  hoy,
+  pendientesRevision = [],
+}: {
+  unitId: string;
+  hoy: string;
+  pendientesRevision?: PendienteRevision[];
+}) {
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -46,6 +63,7 @@ function RegistrarPago({ unitId, hoy }: { unitId: string; hoy: string }) {
   const [monto, setMonto] = useState("");
   const [fecha, setFecha] = useState(hoy);
   const [tasa, setTasa] = useState<number | null>(null);
+  const [confirmarConPendientes, setConfirmarConPendientes] = useState(false);
 
   // La equivalencia se calcula con la tasa BCV del día del pago, no con la de hoy.
   useEffect(() => {
@@ -68,9 +86,19 @@ function RegistrarPago({ unitId, hoy }: { unitId: string; hoy: string }) {
       : null;
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setError(null); if (ok) window.location.reload(); } }}>
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        setOpen(v);
+        if (!v) {
+          setError(null);
+          setConfirmarConPendientes(false);
+          if (ok) window.location.reload();
+        }
+      }}
+    >
       <DialogTrigger render={<Button />}>Registrar pago recibido</DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md max-h-[88vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Registrar pago recibido</DialogTitle>
           <DialogDescription>
@@ -98,6 +126,7 @@ function RegistrarPago({ unitId, hoy }: { unitId: string; hoy: string }) {
             className="space-y-3"
             action={(fd) => {
               fd.set("unit_id", unitId);
+              if (confirmarConPendientes) fd.set("confirmar_con_pendientes", "1");
               setError(null);
               start(async () => {
                 const r = await registrarPagoRecibido(fd);
@@ -109,6 +138,42 @@ function RegistrarPago({ unitId, hoy }: { unitId: string; hoy: string }) {
               });
             }}
           >
+            {pendientesRevision.length > 0 && (
+              <div role="alert" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-[12.5px] text-amber-950">
+                <p className="font-semibold">
+                  ¡Ojo! Esta unidad tiene {pendientesRevision.length} comprobante{pendientesRevision.length > 1 ? "s" : ""} reportado{pendientesRevision.length > 1 ? "s" : ""} por aprobar:
+                </p>
+                <ul className="list-disc pl-4 space-y-0.5 text-[12px]">
+                  {pendientesRevision.map((p) => (
+                    <li key={p.id}>
+                      {p.concepto} · <strong>{usd(p.amount)}</strong>
+                      {p.reference ? ` · Ref. ${p.reference}` : ""}
+                    </li>
+                  ))}
+                </ul>
+                <p>
+                  Si registras un pago manual ahora sin aprobar o rechazar esos comprobantes primero, el sistema los saltará y mandará este pago a <strong>Saldo a favor</strong>.
+                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <Link
+                    href="/admin"
+                    onClick={() => setOpen(false)}
+                    className="font-semibold text-marine-deep underline hover:text-cyan-ink"
+                  >
+                    Ir a Comprobantes por aprobar →
+                  </Link>
+                </div>
+                <label className="flex items-start gap-2 pt-1 text-[12px] font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={confirmarConPendientes}
+                    onChange={(e) => setConfirmarConPendientes(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-marine-deep"
+                  />
+                  <span>Es un pago distinto / adelanto y quiero registrarlo igual.</span>
+                </label>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <label className="space-y-1">
                 <span className={etiqueta}>Recibido en</span>
@@ -156,7 +221,11 @@ function RegistrarPago({ unitId, hoy }: { unitId: string; hoy: string }) {
               <input name="nota" className={campo} placeholder="Ej.: recibido en la oficina por la administradora" />
             </label>
             <Aviso error={error} />
-            <Button type="submit" disabled={pending} className="w-full">
+            <Button
+              type="submit"
+              disabled={pending || (pendientesRevision.length > 0 && !confirmarConPendientes)}
+              className="w-full"
+            >
               {pending ? "Registrando…" : "Registrar y aplicar"}
             </Button>
           </form>

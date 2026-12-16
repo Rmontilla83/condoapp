@@ -144,14 +144,26 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
     };
   }
 
-  // Abono: solo sobre UNA cuota, mayor que cero y menor que lo que falta.
+  // Monto personalizado: abono parcial (sobre 1 cuota) o pago con excedente (saldo a favor).
+  const totalPendiente = Math.round(invoices.reduce((s, inv) => s + pendienteDe(inv), 0) * 100) / 100;
   const abonoRaw = formData.get("amount");
-  let abono: number | null = null;
+  let abonoParcial: number | null = null;
+  let excedenteAdelanto = 0;
   if (typeof abonoRaw === "string" && abonoRaw.trim() !== "") {
-    abono = Math.round(Number(abonoRaw.replace(",", ".")) * 100) / 100;
-    if (invoices.length !== 1) return { error: "Un abono se hace sobre una sola cuota." };
-    if (!(abono > 0) || abono >= pendienteDe(invoices[0])) {
-      return { error: `El abono tiene que ser mayor que cero y menor que ${pendienteDe(invoices[0]).toFixed(2)}.` };
+    const montoEscrito = Math.round(Number(abonoRaw.replace(",", ".")) * 100) / 100;
+    if (!(montoEscrito > 0)) {
+      return { error: "El monto tiene que ser mayor que cero." };
+    }
+    if (montoEscrito < totalPendiente) {
+      if (invoices.length !== 1) {
+        return { error: "Un abono parcial se hace sobre una sola cuota (la más antigua)." };
+      }
+      abonoParcial = montoEscrito;
+    } else if (montoEscrito > totalPendiente) {
+      excedenteAdelanto = Math.round((montoEscrito - totalPendiente) * 100) / 100;
+      if (excedenteAdelanto > 50000) {
+        return { error: "El adelanto supera el límite permitido. Verifica el monto escrito." };
+      }
     }
   }
 
@@ -204,24 +216,33 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
     tasa = (await tasaEnFecha(profile.organization_id as string, fechaPago)) ?? 0;
   }
 
-  const txInserts = invoices.map((inv) => ({
-    invoice_id: inv.id as string,
-    // Lo que falta de la cuota, o el abono. Nunca el monto emitido: una cuota
-    // ya abonada en parte se cobraría dos veces.
-    amount: abono ?? pendienteDe(inv),
-    currency: inv.currency as string,
-    payment_method: method,
-    reference: reference || null,
-    receipt_url: receiptUrl,
-    paid_by: profile.id,
-    paid_at: paidAt,
-    status: "pending" as const,
-    payment_group_id: groupId,
-    // `amount_bs` y `exchange_rate` son la EQUIVALENCIA del día del pago.
-    amount_bs: tasa > 0 ? Math.round((abono ?? pendienteDe(inv)) * tasa * 100) / 100 : null,
-    currency_paid: inv.currency as string,
-    exchange_rate: tasa > 0 ? tasa : null,
-  }));
+  const txInserts = invoices.map((inv, idx) => {
+    const montoFila = abonoParcial ?? pendienteDe(inv);
+    const esUltima = idx === invoices.length - 1;
+    const notaAdelanto =
+      esUltima && excedenteAdelanto > 0
+        ? `[ADELANTO:${excedenteAdelanto.toFixed(2)}] Incluye $${excedenteAdelanto.toFixed(2)} de adelanto a saldo a favor`
+        : null;
+    return {
+      invoice_id: inv.id as string,
+      // Lo que falta de la cuota, o el abono. Nunca más que el pendiente de la cuota:
+      // si el vecino pagó de más, el excedente queda registrado para acreditarse a saldo a favor al aprobar.
+      amount: montoFila,
+      currency: inv.currency as string,
+      payment_method: method,
+      reference: reference || null,
+      receipt_url: receiptUrl,
+      paid_by: profile.id,
+      paid_at: paidAt,
+      status: "pending" as const,
+      payment_group_id: groupId,
+      notes: notaAdelanto,
+      // `amount_bs` y `exchange_rate` son la EQUIVALENCIA del día del pago.
+      amount_bs: tasa > 0 ? Math.round(montoFila * tasa * 100) / 100 : null,
+      currency_paid: inv.currency as string,
+      exchange_rate: tasa > 0 ? tasa : null,
+    };
+  });
 
   const { error } = await supabase.from("transactions").insert(txInserts);
   if (error) {
@@ -257,7 +278,7 @@ export async function approvePayment(transactionId: string) {
   const { data: tx } = await supabase
     .from("transactions")
     .select(
-      "invoice_id, status, amount, currency, paid_by, invoices!inner(organization_id, unit_id, description)",
+      "invoice_id, status, amount, currency, paid_by, notes, payment_method, reference, paid_at, exchange_rate, payment_group_id, invoices!inner(organization_id, unit_id, description)",
     )
     .eq("id", transactionId)
     .eq("invoices.organization_id", profile.organization_id)
@@ -290,11 +311,44 @@ export async function approvePayment(transactionId: string) {
     .eq("id", transactionId);
 
   if (txError) return { error: txError.message };
+
+  // Si el vecino reportó un pago mayor al saldo pendiente, acreditar el excedente a Saldo a favor.
+  const matchAdelanto = typeof tx.notes === "string" ? tx.notes.match(/\[ADELANTO:(\d+(?:\.\d{1,2})?)\]/) : null;
+  const excedente = matchAdelanto ? Math.round(Number(matchAdelanto[1]) * 100) / 100 : 0;
+  const invRel = (Array.isArray(tx.invoices) ? tx.invoices[0] : tx.invoices) as { unit_id?: string } | null;
+  if (excedente > 0 && invRel?.unit_id) {
+    const tasaTx = tx.exchange_rate ? Number(tx.exchange_rate) : null;
+    const { error: credErr } = await supabase.from("unit_credits").insert({
+      organization_id: profile.organization_id,
+      unit_id: invRel.unit_id,
+      amount: excedente,
+      currency: tx.currency,
+      kind: "deposit",
+      note: `Adelanto aprobado${tx.reference ? ` (ref. ${tx.reference})` : ""}: excedente del pago reportado por el propietario`,
+      created_by: profile.id,
+      payment_method: tx.payment_method,
+      reference: tx.reference,
+      paid_at: tx.paid_at,
+      exchange_rate: tasaTx,
+      amount_bs: tasaTx ? Math.round(excedente * tasaTx * 100) / 100 : null,
+      payment_group_id: tx.payment_group_id,
+    });
+    if (credErr) {
+      console.error("[pagos] no se pudo acreditar excedente a saldo a favor:", credErr.message);
+    }
+  }
+
   await registrarEvento({
     orgId: profile.organization_id,
     actorId: profile.id,
     evento: "payment_approved",
-    datos: { transaccion: transactionId, monto: Number(tx.amount), moneda: tx.currency, reportado_por: tx.paid_by },
+    datos: {
+      transaccion: transactionId,
+      monto: Number(tx.amount),
+      moneda: tx.currency,
+      reportado_por: tx.paid_by,
+      ...(excedente > 0 ? { saldo_a_favor: excedente } : {}),
+    },
   });
 
   // El estado de la cuota (pagada o abonada) lo recalcula la base con el

@@ -101,6 +101,45 @@ export async function registrarPagoRecibido(fd: FormData): Promise<Resultado> {
     .order("due_date")
     .order("receipt_number", { nullsFirst: true });
 
+  // 1) Evitar que un pago manual salte comprobantes que el vecino ya reportó por aprobar.
+  const hayPendientesRevision = (cuotas ?? []).some((c) =>
+    ((c.transactions ?? []) as { status: string }[]).some((t) => t.status === "pending"),
+  );
+  if (hayPendientesRevision && fd.get("confirmar_con_pendientes") !== "1") {
+    return {
+      error:
+        "Esta unidad ya tiene un comprobante reportado por aprobar. Apruébalo o recházalo primero en Cobranza, o marca la confirmación si es un pago distinto.",
+    };
+  }
+
+  // 2) Protección anti-duplicado: misma referencia y monto aproximado ya registrados en esta unidad.
+  if (referencia) {
+    const [{ data: dupTx }, { data: dupCred }] = await Promise.all([
+      db
+        .from("transactions")
+        .select("id, amount, reference, invoices!inner(unit_id)")
+        .eq("invoices.unit_id", unitId)
+        .eq("status", "approved")
+        .ilike("reference", referencia)
+        .limit(10),
+      db
+        .from("unit_credits")
+        .select("id, amount, reference")
+        .eq("unit_id", unitId)
+        .eq("kind", "deposit")
+        .ilike("reference", referencia)
+        .limit(10),
+    ]);
+    const sumaDupTx = (dupTx ?? []).reduce((s, x) => s + Number(x.amount), 0);
+    const yaExisteEnTx = (dupTx ?? []).length > 0 && Math.abs(sumaDupTx - monto) <= 0.1;
+    const yaExisteEnCred = (dupCred ?? []).some((x) => Math.abs(Number(x.amount) - monto) <= 0.1);
+    if (yaExisteEnTx || yaExisteEnCred) {
+      return {
+        error: `Ya existe un pago registrado en esta unidad con la referencia «${referencia}» por ${usd(monto)}. Revisa los movimientos o saldos a favor antes de cargarlo de nuevo.`,
+      };
+    }
+  }
+
   const cuando = zonedToISO(fecha, "12:00", tz);
   // Todas las filas de un mismo pago comparten grupo: el comprobante las junta.
   const grupo = crypto.randomUUID();

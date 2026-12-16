@@ -20,7 +20,14 @@ interface PendingPayment {
   receipt_url: string | null;
   paid_at: string;
   status: string;
+  notes?: string | null;
   invoices: { description: string; units: { unit_number: string; block: string | null } | null } | null;
+}
+
+function adelantoDe(notes?: string | null): number {
+  if (!notes) return 0;
+  const m = notes.match(/\[ADELANTO:(\d+(?:\.\d{1,2})?)\]/);
+  return m ? Math.round(Number(m[1]) * 100) / 100 : 0;
 }
 
 const OTRO = "__otro__";
@@ -253,6 +260,12 @@ export function PaymentReviewer({ payments }: { payments: PendingPayment[] }) {
                     {" · "}
                     {new Date(p.paid_at).toLocaleDateString("es-VE", { day: "numeric", month: "short" })}
                   </p>
+                  {adelantoDe(p.notes) > 0 && (
+                    <p className="mt-1 inline-block rounded-md bg-cyan/10 px-2 py-0.5 text-[11.5px] font-medium text-cyan-ink">
+                      + {usd(adelantoDe(p.notes))} de adelanto a saldo a favor (comprobante total:{" "}
+                      {usd(Number(p.amount) + adelantoDe(p.notes))})
+                    </p>
+                  )}
                 </div>
               </div>
 
