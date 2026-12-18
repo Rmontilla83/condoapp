@@ -160,6 +160,18 @@ export default async function PagosPage({
   const hoyVE = new Date().toLocaleDateString("en-CA", { timeZone: "America/Caracas" });
   const nextDueVencida = !!nextDue && nextDue.due_date < hoyVE;
 
+  // Último recibo emitido por unidad (prioriza recibos numerados con relación de gastos)
+  // para dar un botón directo «Descargar recibo» en la cabecera de Pagos.
+  const ultimoReciboPorUnidad = new Map<string, { id: string; description: string }>();
+  for (const uId of unitIdsFiltrados) {
+    const deUnidad = todasInvoices.filter((i) => i.unit_id === uId && i.status !== "cancelled");
+    const numerado = deUnidad.find((i) => i.receipt_number != null);
+    const elegido = numerado ?? deUnidad[0];
+    if (elegido) {
+      ultimoReciboPorUnidad.set(uId, { id: elegido.id, description: elegido.description });
+    }
+  }
+
   return (
     <div className="space-y-8">
       <div className="flex items-start justify-between gap-5">
@@ -169,6 +181,23 @@ export default async function PagosPage({
             Tu estado de <em className="font-editorial text-cyan-ink">cuenta</em>
           </h1>
           <div className="mt-3 flex flex-wrap gap-2">
+            {unitIdsFiltrados.map((u) => {
+              const rec = ultimoReciboPorUnidad.get(u);
+              return rec ? (
+                <Link
+                  key={`rec-${u}`}
+                  href={`/recibos/${rec.id}`}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-marine-deep px-3.5 text-[12.5px] font-medium text-frost hover:bg-marine-deep/90 transition-colors"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 shrink-0">
+                    <path d="M10 3v9m0 0 3.5-3.5M10 12 6.5 8.5M4 15.5h12" />
+                  </svg>
+                  {unitIdsFiltrados.length > 1
+                    ? `Descargar recibo · ${etiquetaPorUnidad.get(u) ?? "Unidad"}`
+                    : "Descargar recibo del mes"}
+                </Link>
+              ) : null;
+            })}
             {unitIdsFiltrados.map((u) => (
               <Link
                 key={u}
@@ -396,6 +425,7 @@ export default async function PagosPage({
                   payment={
                     pago
                       ? {
+                          transaction_id: pago.transaction_id,
                           paid_at: pago.paid_at,
                           reviewed_at: pago.reviewed_at,
                           payment_method: pago.payment_method,

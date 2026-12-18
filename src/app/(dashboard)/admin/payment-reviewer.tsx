@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { usd } from "@/lib/format";
+import { bs, usd } from "@/lib/format";
 import { PAYMENT_METHOD_LABELS } from "@/lib/labels";
 import {
   REJECTION_REASONS,
@@ -15,6 +15,7 @@ import { extraerPagadoPor } from "@/lib/pagado-por";
 interface PendingPayment {
   id: string;
   amount: number;
+  amount_bs?: number | null;
   currency: string;
   payment_method: string;
   reference: string | null;
@@ -253,7 +254,14 @@ export function PaymentReviewer({ payments }: { payments: PendingPayment[] }) {
                       Apto {u?.unit_number ?? "?"}
                       {u?.block && <span className="font-normal text-mute"> · {u.block}</span>}
                     </p>
-                    <span className="text-[14px] font-bold tabular-nums shrink-0">{usd(Number(p.amount))}</span>
+                    <span className="text-right shrink-0">
+                      <span className="block text-[14px] font-bold tabular-nums">{usd(Number(p.amount))}</span>
+                      {p.amount_bs != null && Number(p.amount_bs) > 0 && (
+                        <span className="block font-mono text-[11px] text-mute tabular-nums">
+                          {bs(Number(p.amount_bs))}
+                        </span>
+                      )}
+                    </span>
                   </div>
                   <p className="text-[12px] text-mute">
                     {p.invoices?.description ?? "Pago"} · {PAYMENT_METHOD_LABELS[p.payment_method] ?? p.payment_method}

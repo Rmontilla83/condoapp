@@ -146,13 +146,65 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
     };
   }
 
+  // Fecha real del pago (puede ser pasada si el vecino tardó en reportarlo) y tasa BCV de ese día.
+  // Se resuelven ANTES de interpretar un monto en bolívares para usar la tasa oficial de esa fecha.
+  const { data: orgTz } = await createAdminClient()
+    .from("organizations")
+    .select("timezone")
+    .eq("id", profile.organization_id as string)
+    .maybeSingle();
+  const tz = (orgTz?.timezone as string) || DEFAULT_TIME_ZONE;
+  const hoy = todayInTimeZone(tz);
+  if (paidDateRaw && (!/^\d{4}-\d{2}-\d{2}$/.test(paidDateRaw) || paidDateRaw > hoy)) {
+    return { error: "La fecha del pago no puede ser futura." };
+  }
+  const fechaPago = paidDateRaw || hoy;
+  const paidAt = fechaPago === hoy ? new Date().toISOString() : zonedToISO(fechaPago, "12:00", tz);
+
+  let tasa = 0;
+  if (fechaPago === hoy) {
+    const rateData = await getCurrentRate(profile.organization_id as string);
+    tasa = Number(rateData?.rate) || 0;
+  } else {
+    tasa = (await tasaEnFecha(profile.organization_id as string, fechaPago)) ?? 0;
+  }
+
   // Monto personalizado: abono parcial (sobre 1 cuota) o pago con excedente (saldo a favor).
+  // El residente puede declararlo en Bolívares (Bs.) o en Dólares (USD).
   const totalPendiente = Math.round(invoices.reduce((s, inv) => s + pendienteDe(inv), 0) * 100) / 100;
+  const amountCurrency = String(formData.get("amount_currency") ?? "USD");
+  const abonoBsRaw = formData.get("amount_bs");
   const abonoRaw = formData.get("amount");
   let abonoParcial: number | null = null;
   let excedenteAdelanto = 0;
-  if (typeof abonoRaw === "string" && abonoRaw.trim() !== "") {
-    const montoEscrito = Math.round(Number(abonoRaw.replace(",", ".")) * 100) / 100;
+  let montoBsDeclarado: number | null = null;
+
+  if (amountCurrency === "VES" && typeof abonoBsRaw === "string" && abonoBsRaw.trim() !== "") {
+    if (!(tasa > 0)) {
+      return { error: "No hay tasa BCV cargada para la fecha de ese pago. Regístralo en dólares o elige otra fecha." };
+    }
+    const bsEscrito = Math.round(Number(abonoBsRaw.replace(/\s/g, "").replace(",", ".")) * 100) / 100;
+    if (!(bsEscrito > 0)) {
+      return { error: "El monto en bolívares tiene que ser mayor que cero." };
+    }
+    const montoUsd = Math.round((bsEscrito / tasa) * 100) / 100;
+    if (!(montoUsd > 0)) {
+      return { error: "Ese monto en bolívares no llega a un centavo de dólar." };
+    }
+    montoBsDeclarado = bsEscrito;
+    if (montoUsd < totalPendiente) {
+      if (invoices.length !== 1) {
+        return { error: "Un abono parcial se hace sobre una sola cuota (la más antigua)." };
+      }
+      abonoParcial = montoUsd;
+    } else if (montoUsd > totalPendiente) {
+      excedenteAdelanto = Math.round((montoUsd - totalPendiente) * 100) / 100;
+      if (excedenteAdelanto > 50000) {
+        return { error: "El adelanto supera el límite permitido. Verifica el monto escrito." };
+      }
+    }
+  } else if (typeof abonoRaw === "string" && abonoRaw.trim() !== "") {
+    const montoEscrito = Math.round(Number(abonoRaw.replace(/\s/g, "").replace(",", ".")) * 100) / 100;
     if (!(montoEscrito > 0)) {
       return { error: "El monto tiene que ser mayor que cero." };
     }
@@ -194,30 +246,6 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
 
   const groupId = invoices.length > 1 ? crypto.randomUUID() : null;
 
-  // Fecha real del pago (puede ser pasada si el vecino tardó en reportarlo).
-  const { data: orgTz } = await createAdminClient()
-    .from("organizations")
-    .select("timezone")
-    .eq("id", profile.organization_id as string)
-    .maybeSingle();
-  const tz = (orgTz?.timezone as string) || DEFAULT_TIME_ZONE;
-  const hoy = todayInTimeZone(tz);
-  if (paidDateRaw && (!/^\d{4}-\d{2}-\d{2}$/.test(paidDateRaw) || paidDateRaw > hoy)) {
-    return { error: "La fecha del pago no puede ser futura." };
-  }
-  const fechaPago = paidDateRaw || hoy;
-  const paidAt = fechaPago === hoy ? new Date().toISOString() : zonedToISO(fechaPago, "12:00", tz);
-
-  // Tasa del día del pago, congelada en la transacción.
-  // Si el pago es de un día anterior, se toma la tasa BCV vigente en esa fecha.
-  let tasa = 0;
-  if (fechaPago === hoy) {
-    const rateData = await getCurrentRate(profile.organization_id as string);
-    tasa = Number(rateData?.rate) || 0;
-  } else {
-    tasa = (await tasaEnFecha(profile.organization_id as string, fechaPago)) ?? 0;
-  }
-
   // Si no escribieron «Pagado por» y quien reporta es inquilino (no propietario) de la unidad,
   // dejamos su nombre automáticamente para que su comprobante lo certifique.
   if (!pagadoPor && profile.full_name) {
@@ -233,6 +261,12 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
     }
   }
 
+  // Si declaró el monto exacto en bolívares para 1 cuota sin excedente, conservamos esos Bs. exactos;
+  // si cubre varias cuotas o hay adelanto, repartimos proporcionalmente con ajuste en la última fila.
+  const totalUsdDeclarado =
+    abonoParcial ?? Math.round((totalPendiente + excedenteAdelanto) * 100) / 100;
+  let bsAcumulado = 0;
+
   const txInserts = invoices.map((inv, idx) => {
     const montoFila = abonoParcial ?? pendienteDe(inv);
     const esUltima = idx === invoices.length - 1;
@@ -241,6 +275,19 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
         ? `[ADELANTO:${excedenteAdelanto.toFixed(2)}] Incluye $${excedenteAdelanto.toFixed(2)} de adelanto a saldo a favor`
         : null;
     const notaFinal = adjuntarPagadoPor(notaAdelanto, pagadoPor);
+
+    let filaBs: number | null = null;
+    if (montoBsDeclarado != null && totalUsdDeclarado > 0) {
+      if (esUltima && excedenteAdelanto <= 0) {
+        filaBs = Math.round((montoBsDeclarado - bsAcumulado) * 100) / 100;
+      } else {
+        filaBs = Math.round(((montoBsDeclarado * montoFila) / totalUsdDeclarado) * 100) / 100;
+      }
+      bsAcumulado = Math.round((bsAcumulado + filaBs) * 100) / 100;
+    } else if (tasa > 0) {
+      filaBs = Math.round(montoFila * tasa * 100) / 100;
+    }
+
     return {
       invoice_id: inv.id as string,
       // Lo que falta de la cuota, o el abono. Nunca más que el pendiente de la cuota:
@@ -255,8 +302,8 @@ export async function submitPaymentForMultipleInvoices(formData: FormData) {
       status: "pending" as const,
       payment_group_id: groupId,
       notes: notaFinal,
-      // `amount_bs` y `exchange_rate` son la EQUIVALENCIA del día del pago.
-      amount_bs: tasa > 0 ? Math.round(montoFila * tasa * 100) / 100 : null,
+      // `amount_bs` y `exchange_rate` son la EQUIVALENCIA del día del pago (o los Bs. exactos declarados).
+      amount_bs: filaBs,
       currency_paid: inv.currency as string,
       exchange_rate: tasa > 0 ? tasa : null,
     };

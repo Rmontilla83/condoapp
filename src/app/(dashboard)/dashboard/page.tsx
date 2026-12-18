@@ -122,19 +122,37 @@ export default async function DashboardPage({
     .order("received_at", { ascending: false });
 
   // Acceso directo al recibo más relevante desde la primera pantalla:
-  // si tiene cuota por pagar, esa; si tiene una en revisión, esa; si está al día, su último recibo.
-  let reciboDestacadoId: string | null = proxima?.id ?? inReviewInvoices[0]?.id ?? null;
-  if (!reciboDestacadoId && ctx.canSeeFee && unidadesConCuotas.length > 0) {
-    const { data: ultimo } = await supabase
+  // priorizamos siempre el último recibo emitido con número correlativo (ej. cuota del mes
+  // con su relación de gastos) para que no caiga en un «Saldo anterior» sin desglose.
+  let reciboDestacadoId: string | null = null;
+  if (ctx.canSeeFee && unidadesConCuotas.length > 0) {
+    const { data: ultimoNumerado } = await supabase
       .from("invoices")
       .select("id")
       .in("unit_id", unidadesConCuotas)
       .neq("status", "cancelled")
+      .not("receipt_number", "is", null)
       .order("due_date", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    reciboDestacadoId = (ultimo?.id as string | undefined) ?? null;
+    reciboDestacadoId =
+      (ultimoNumerado?.id as string | undefined) ??
+      proxima?.id ??
+      inReviewInvoices[0]?.id ??
+      null;
+    if (!reciboDestacadoId) {
+      const { data: ultimo } = await supabase
+        .from("invoices")
+        .select("id")
+        .in("unit_id", unidadesConCuotas)
+        .neq("status", "cancelled")
+        .order("due_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      reciboDestacadoId = (ultimo?.id as string | undefined) ?? null;
+    }
   }
 
   // ── El inicio en el teléfono: lo que Atri dice al entrar y sus botones ──
@@ -166,7 +184,7 @@ export default async function DashboardPage({
       ? { href: pagosHref, texto: `Pagar ${usd(actionableTotal)}`, icono: "pagar", principal: true }
       : { href: pagosHref, texto: "Ver mis pagos", icono: "pagar" },
     ...(ctx.canSeeFee && reciboDestacadoId
-      ? [{ href: `/recibos/${reciboDestacadoId}`, texto: "Ver mi recibo", icono: "recibo" as const }]
+      ? [{ href: `/recibos/${reciboDestacadoId}`, texto: "Ver / descargar recibo", icono: "recibo" as const }]
       : []),
     { href: "/mantenimiento", texto: "Reportar una avería", icono: "averia" },
     { href: "/visitantes", texto: "Invitar una visita (QR)", icono: "visita", deshabilitado: "En construcción" },
@@ -275,7 +293,7 @@ export default async function DashboardPage({
                   href={`/recibos/${reciboDestacadoId}`}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-frost/60 px-3 py-1.5 text-[13px] font-medium text-marine-deep transition-colors hover:border-marine/30 hover:bg-frost"
                 >
-                  Ver recibo
+                  Ver / descargar recibo
                 </Link>
               )}
             </div>

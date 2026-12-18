@@ -37,6 +37,7 @@ interface Props {
    * comprobante. El propietario no tenía nada que enseñar seis meses después.
    */
   payment?: {
+    transaction_id?: string;
     paid_at: string;
     reviewed_at: string | null;
     payment_method: string;
@@ -140,15 +141,16 @@ export function InvoiceRow({ invoice, rate = 0, selected, onToggle, onPayClick, 
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          {invoice.receipt_number != null && (
-            <a
-              href={`/recibos/${invoice.id}`}
-              className="inline-flex h-8 items-center rounded-md border border-border bg-background px-3 text-xs font-medium text-marine-deep hover:bg-frost transition-colors"
-            >
-              Ver recibo
-            </a>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={`/recibos/${invoice.id}`}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-marine-deep hover:bg-frost transition-colors"
+          >
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 shrink-0 text-cyan-ink">
+              <path d="M10 3v9m0 0 3.5-3.5M10 12 6.5 8.5M4 15.5h12" />
+            </svg>
+            {invoice.receipt_number != null ? "Recibo / PDF" : "Detalle / PDF"}
+          </a>
           {inReview ? (
             <Badge variant="outline" className="border-amber-400 text-amber-800 bg-amber-100">
               EN REVISIÓN
@@ -182,22 +184,30 @@ export function InvoiceRow({ invoice, rate = 0, selected, onToggle, onPayClick, 
               {payment.exchange_rate ? ` (tasa ${tasa(payment.exchange_rate)})` : ""}
             </span>
           )}
-          {payment.receipt_url && (
+          {payment.transaction_id && payment.payment_method !== "credit" && (
             <a
-              href={payment.receipt_url}
-              target="_blank"
-              rel="noopener noreferrer"
+              href={`/pagos/comprobante/${payment.transaction_id}`}
               className="font-meta text-cyan-ink hover:text-marine-deep transition-colors"
             >
-              VER COMPROBANTE
+              COMPROBANTE (PDF) →
             </a>
           )}
           <a
             href={`/pagos/${invoice.id}/constancia`}
             className="font-meta text-cyan-ink hover:text-marine-deep transition-colors"
           >
-            DESCARGAR CONSTANCIA →
+            CONSTANCIA (PDF) →
           </a>
+          {payment.receipt_url && (
+            <a
+              href={payment.receipt_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-meta text-mute hover:text-marine-deep transition-colors"
+            >
+              FOTO ADJUNTA
+            </a>
+          )}
         </div>
       )}
     </div>

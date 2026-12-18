@@ -39,8 +39,9 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
   const [receiptName, setReceiptName] = useState("");
   const [reference, setReference] = useState("");
   const [pagadoPor, setPagadoPor] = useState("");
-  // Abono: pagar solo una parte de UNA cuota (el resto queda pendiente).
+  // Abono / adelanto: pagar otro monto (en Bolívares o en Dólares).
   const [abono, setAbono] = useState(false);
+  const [monedaAbono, setMonedaAbono] = useState<"VES" | "USD">(rate > 0 ? "VES" : "USD");
   const [montoAbono, setMontoAbono] = useState("");
   // Fecha real del pago: permite reportar transferencias hechas en días anteriores
   // usando la tasa BCV vigente de esa fecha.
@@ -56,10 +57,13 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
       setReceiptName("");
       setReference("");
       setPagadoPor("");
+      setAbono(false);
+      setMontoAbono("");
+      setMonedaAbono(rate > 0 ? "VES" : "USD");
       setFechaPago(hoy);
       setTasaFecha(null);
     }
-  }, [target, hoy]);
+  }, [target, hoy, rate]);
 
   useEffect(() => {
     if (!open || !fechaPago || fechaPago === hoy) return;
@@ -81,6 +85,9 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
       setReceiptName("");
       setReference("");
       setPagadoPor("");
+      setAbono(false);
+      setMontoAbono("");
+      setMonedaAbono(rate > 0 ? "VES" : "USD");
       setFechaPago(hoy);
       setTasaFecha(null);
     }, 200);
@@ -93,12 +100,6 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
 
   const totalCuotas = Math.round(target.invoices.reduce((s, i) => s + Number(i.amount), 0) * 100) / 100;
   const unaSola = target.invoices.length === 1;
-  const abonoNum = Math.round(Number(montoAbono.replace(",", ".")) * 100) / 100;
-  const esAbonoParcial = abono && unaSola && abonoNum > 0 && abonoNum < totalCuotas;
-  const esPagoConAdelanto = abono && abonoNum > totalCuotas;
-  const excedente = esPagoConAdelanto ? Math.round((abonoNum - totalCuotas) * 100) / 100 : 0;
-  const abonoValido = esAbonoParcial || esPagoConAdelanto;
-  const total = abonoValido ? abonoNum : totalCuotas;
   const currency = target.invoices[0]?.currency ?? "USD";
   const mixedCurrency = new Set(target.invoices.map((i) => i.currency)).size > 1;
   const cargandoTasa = fechaPago !== hoy && tasaFecha?.fecha !== fechaPago;
@@ -108,7 +109,28 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
       : tasaFecha?.fecha === fechaPago
         ? (tasaFecha.valor ?? 0)
         : rate;
-  const totalBs = tasaActiva > 0 ? total * tasaActiva : 0;
+
+  const enBolivares = abono && monedaAbono === "VES";
+  const montoEscrito = Math.round(Number(montoAbono.replace(/\s/g, "").replace(",", ".")) * 100) / 100;
+  const abonoUsd =
+    enBolivares
+      ? tasaActiva > 0 && montoEscrito > 0
+        ? Math.round((montoEscrito / tasaActiva) * 100) / 100
+        : 0
+      : montoEscrito > 0
+        ? montoEscrito
+        : 0;
+  const esAbonoParcial = abono && unaSola && abonoUsd > 0 && abonoUsd < totalCuotas;
+  const esPagoExacto = abono && abonoUsd > 0 && Math.abs(abonoUsd - totalCuotas) < 0.005;
+  const esPagoConAdelanto = abono && abonoUsd > totalCuotas + 0.004;
+  const excedente = esPagoConAdelanto ? Math.round((abonoUsd - totalCuotas) * 100) / 100 : 0;
+  const abonoValido =
+    abono &&
+    abonoUsd > 0 &&
+    (!enBolivares || tasaActiva > 0) &&
+    (esAbonoParcial || esPagoConAdelanto || esPagoExacto);
+  const total = abonoValido ? abonoUsd : totalCuotas;
+  const totalBs = enBolivares && montoEscrito > 0 ? montoEscrito : tasaActiva > 0 ? total * tasaActiva : 0;
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -127,11 +149,18 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
       return;
     }
 
+    if (abono && enBolivares && !(tasaActiva > 0)) {
+      setError(
+        "No hay tasa BCV cargada para la fecha elegida. Cambia a Dólares (USD) o elige otra fecha.",
+      );
+      return;
+    }
+
     if (abono && !abonoValido) {
       setError(
         unaSola
-          ? `Escribe un monto diferente a ${usd(totalCuotas)} (menor para abonar una parte, o mayor si pagaste de más para dejar saldo a favor).`
-          : `Con varias cuotas seleccionadas puedes escribir un monto mayor a ${usd(totalCuotas)} para dejar el excedente como saldo a favor. Para un abono parcial, selecciona solo la cuota más antigua.`,
+          ? `Escribe un monto mayor a cero en ${enBolivares ? "bolívares" : currency}.`
+          : `Con varias cuotas seleccionadas puedes escribir un monto igual o mayor a ${enBolivares && tasaActiva > 0 ? bs(totalCuotas * tasaActiva) : usd(totalCuotas)} para dejar el excedente como saldo a favor. Para un abono parcial, selecciona solo la cuota más antigua.`,
       );
       return;
     }
@@ -142,7 +171,14 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
     const formEl = e.currentTarget;
     const formData = new FormData(formEl);
     formData.set("invoice_ids", JSON.stringify(target!.invoices.map((i) => i.id)));
-    if (abonoValido) formData.set("amount", String(total));
+    if (abonoValido) {
+      formData.set("amount_currency", enBolivares ? "VES" : "USD");
+      if (enBolivares) {
+        formData.set("amount_bs", String(montoEscrito));
+      } else {
+        formData.set("amount", String(total));
+      }
+    }
 
     const photo = formData.get("receipt") as File | null;
     if (photo && photo.size > MAX_RECEIPT_BYTES) {
@@ -233,14 +269,73 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
                 {unaSola ? "Pagar otro monto (abono parcial o adelanto)" : "Pagar más del total (dejar adelanto a saldo a favor)"}
               </label>
               {abono && (
-                <div className="space-y-1.5">
+                <div className="space-y-2.5 pt-1">
+                  <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-frost p-1" role="group" aria-label="Moneda del monto">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMonedaAbono("VES");
+                        setMontoAbono("");
+                        if (error) setError("");
+                      }}
+                      className={`rounded-md py-1.5 text-[12.5px] font-medium transition-colors ${
+                        monedaAbono === "VES"
+                          ? "bg-marine-deep text-frost shadow-xs"
+                          : "text-marine-deep/75 hover:text-marine-deep"
+                      }`}
+                    >
+                      En Bolívares (Bs.)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMonedaAbono("USD");
+                        setMontoAbono("");
+                        if (error) setError("");
+                      }}
+                      className={`rounded-md py-1.5 text-[12.5px] font-medium transition-colors ${
+                        monedaAbono === "USD"
+                          ? "bg-marine-deep text-frost shadow-xs"
+                          : "text-marine-deep/75 hover:text-marine-deep"
+                      }`}
+                    >
+                      En Dólares ({currency})
+                    </button>
+                  </div>
+
                   <Input
                     inputMode="decimal"
-                    placeholder={unaSola ? `Ej.: menos o más de ${usd(totalCuotas)} (${currency})` : `Monto mayor a ${usd(totalCuotas)} (${currency})`}
+                    placeholder={
+                      enBolivares
+                        ? "Ej.: 250000,00 (monto exacto en Bs. del comprobante)"
+                        : unaSola
+                          ? `Ej.: menos o más de ${usd(totalCuotas)} (${currency})`
+                          : `Monto mayor a ${usd(totalCuotas)} (${currency})`
+                    }
                     value={montoAbono}
-                    onChange={(e) => setMontoAbono(e.target.value)}
-                    aria-label="Monto total transferido"
+                    onChange={(e) => {
+                      setMontoAbono(e.target.value);
+                      if (error) setError("");
+                    }}
+                    aria-label={enBolivares ? "Monto total transferido en bolívares" : "Monto total transferido en dólares"}
                   />
+
+                  {enBolivares && !(tasaActiva > 0) ? (
+                    <p className="rounded-md bg-amber-50 px-2.5 py-1.5 text-[12px] text-amber-900">
+                      {cargandoTasa
+                        ? "Buscando tasa BCV de esa fecha…"
+                        : "No hay tasa BCV registrada para esa fecha. Cambia a Dólares o elige otra fecha."}
+                    </p>
+                  ) : enBolivares && montoEscrito > 0 && tasaActiva > 0 ? (
+                    <p className="rounded-md bg-frost px-2.5 py-1.5 text-[12px] text-marine-deep">
+                      <strong>{bs(montoEscrito)}</strong> equivalen a <strong>{usd(abonoUsd)}</strong> (tasa BCV {fmtTasa(tasaActiva)} Bs/$).
+                    </p>
+                  ) : !enBolivares && montoEscrito > 0 && tasaActiva > 0 ? (
+                    <p className="rounded-md bg-frost px-2.5 py-1.5 text-[12px] text-marine-deep">
+                      <strong>{usd(abonoUsd)}</strong> equivalen a <strong>{bs(abonoUsd * tasaActiva)}</strong> (tasa BCV {fmtTasa(tasaActiva)} Bs/$).
+                    </p>
+                  ) : null}
+
                   {esPagoConAdelanto ? (
                     <p className="rounded-md bg-cyan/10 px-2.5 py-1.5 text-[12px] text-cyan-ink">
                       <strong>{usd(totalCuotas)}</strong> cubrirán {unaSola ? "este recibo" : "estos recibos"} y{" "}
@@ -248,13 +343,21 @@ export function MultiPayDialog({ target, rate, onClose, bankAccounts = [] }: Pro
                     </p>
                   ) : esAbonoParcial ? (
                     <p className="text-[12px] text-mute">
-                      El resto ({usd(Math.round((totalCuotas - total) * 100) / 100)}) queda pendiente en la misma cuota.
+                      Abono parcial: el resto ({usd(Math.round((totalCuotas - total) * 100) / 100)}) queda pendiente en la misma cuota.
+                    </p>
+                  ) : esPagoExacto ? (
+                    <p className="text-[12px] text-emerald-700">
+                      Cubre exactamente el total pendiente ({usd(totalCuotas)}).
                     </p>
                   ) : (
                     <p className="text-[12px] text-mute">
-                      {unaSola
-                        ? "Escribe el monto exacto que pagaste en USD: si es menor queda como abono; si es mayor, el excedente queda como saldo a favor."
-                        : `Escribe el total transferido en ${currency} si pagaste más de ${usd(totalCuotas)} para dejar saldo a favor.`}
+                      {enBolivares
+                        ? unaSola
+                          ? "Escribe el monto exacto en bolívares tal como salió en tu banco: lo convertimos automáticamente a la tasa BCV del día del pago."
+                          : `Escribe el total transferido en bolívares (más de ${tasaActiva > 0 ? bs(totalCuotas * tasaActiva) : usd(totalCuotas)}) para dejar el excedente como saldo a favor.`
+                        : unaSola
+                          ? "Escribe el monto exacto que pagaste en USD: si es menor queda como abono; si es mayor, el excedente queda como saldo a favor."
+                          : `Escribe el total transferido en ${currency} si pagaste más de ${usd(totalCuotas)} para dejar saldo a favor.`}
                     </p>
                   )}
                 </div>
