@@ -38,10 +38,13 @@ export function TablaAntiguedad({ filas, fecha }: { filas: Fila[]; fecha: string
   const [torre, setTorre] = useState("");
   const [soloDeuda, setSoloDeuda] = useState(true);
   const [busca, setBusca] = useState("");
-  const [orden, setOrden] = useState<"unidad" | "deuda">("deuda");
+  const [orden, setOrden] = useState<"unidad" | "deuda">("unidad");
   const [pagina, setPagina] = useState(1);
 
-  const torres = useMemo(() => [...new Set(filas.map((f) => f.torre).filter(Boolean))], [filas]);
+  const torres = useMemo(
+    () => [...new Set(filas.map((f) => f.torre).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")),
+    [filas],
+  );
   const visibles = useMemo(() => {
     const v = filas.filter(
       (f) =>
@@ -57,26 +60,44 @@ export function TablaAntiguedad({ filas, fecha }: { filas: Fila[]; fecha: string
 
   const suma = (k: Tramo) => visibles.reduce((s, f) => s + f.tramos[k], 0);
   const total = visibles.reduce((s, f) => s + f.total, 0);
+  const totalSaldoAFavor = visibles.reduce((s, f) => s + f.saldoAFavor, 0);
 
   function exportar() {
-    const enc = ["Unidad", "Propietario", ...COLUMNAS.map((c) => c.texto), "Total", "Saldo a favor", "Convenio"];
-    const lineas = visibles.map((f) =>
-      [
-        f.etiqueta,
+    const fmt = (n: number) => n.toFixed(2).replace(".", ",");
+    const escapar = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const enc = ["Torre", "Apartamento", "Propietario", ...COLUMNAS.map((c) => c.texto), "Total", "Saldo a favor", "Convenio"];
+    const lineas = visibles.map((f) => {
+      const apto = f.torre && f.etiqueta.startsWith(`${f.torre} · `) ? f.etiqueta.slice(f.torre.length + 3) : f.etiqueta;
+      return [
+        f.torre,
+        apto,
         f.propietario,
-        ...COLUMNAS.map((c) => f.tramos[c.clave].toFixed(2).replace(".", ",")),
-        f.total.toFixed(2).replace(".", ","),
-        f.saldoAFavor.toFixed(2).replace(".", ","),
+        ...COLUMNAS.map((c) => fmt(f.tramos[c.clave])),
+        fmt(f.total),
+        fmt(f.saldoAFavor),
         f.convenio ? (f.convenio.alDia ? "Al día" : "Atrasado") : "",
       ]
-        .map((v) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v))
-        .join(";"),
-    );
-    const csv = `﻿${[enc.join(";"), ...lineas].join("\r\n")}\r\n`;
+        .map(escapar)
+        .join(";");
+    });
+    const filaTotal = [
+      "TOTAL",
+      `${visibles.length} unidad${visibles.length !== 1 ? "es" : ""}`,
+      "",
+      ...COLUMNAS.map((c) => fmt(suma(c.clave))),
+      fmt(total),
+      fmt(totalSaldoAFavor),
+      "",
+    ]
+      .map(escapar)
+      .join(";");
+    const csv = `\uFEFF${[enc.join(";"), ...lineas, filaTotal].join("\r\n")}\r\n`;
+    const sufijoTorre = torre ? `-${torre.toLowerCase().replace(/\s+/g, "-")}` : "";
+    const sufijoSaldo = soloDeuda ? "" : "-todas";
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `antiguedad-de-saldos-${fecha}.csv`;
+    a.download = `cuentas-por-cobrar${sufijoTorre}${sufijoSaldo}-${fecha}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -100,9 +121,9 @@ export function TablaAntiguedad({ filas, fecha }: { filas: Fila[]; fecha: string
             <option key={t}>{t}</option>
           ))}
         </select>
-        <select value={orden} onChange={(e) => setOrden(e.target.value as "unidad" | "deuda")} className="h-9 rounded-lg border border-border bg-background px-2 text-[13px]" aria-label="Orden">
+        <select value={orden} onChange={(e) => { setOrden(e.target.value as "unidad" | "deuda"); setPagina(1); }} className="h-9 rounded-lg border border-border bg-background px-2 text-[13px]" aria-label="Orden">
+          <option value="unidad">Por unidad (Torre A → C, PB → PH)</option>
           <option value="deuda">Mayor atraso primero</option>
-          <option value="unidad">Por unidad</option>
         </select>
         <label className="flex items-center gap-2 text-[13px] text-marine-deep">
           <input type="checkbox" checked={soloDeuda} onChange={(e) => { setSoloDeuda(e.target.checked); setPagina(1); }} className="h-4 w-4" />
@@ -172,6 +193,7 @@ export function TablaAntiguedad({ filas, fecha }: { filas: Fila[]; fecha: string
           </table>
         </div>
       )}
+      <Paginacion pagina={actual} total={visibles.length} alCambiar={setPagina} />
     </section>
   );
 }
