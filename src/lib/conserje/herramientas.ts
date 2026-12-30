@@ -120,7 +120,7 @@ export function herramientasDelConserje(
       type: "function",
       name: "disponibilidad_area",
       description:
-        "Horarios ya reservados de un área común en una fecha (sin decir quién reservó); el resto del día está libre, sujeto a las políticas del área.",
+        "Horarios ya reservados de un área común en una fecha (sin decir quién reservó); el resto del día está libre, sujeto a las políticas del área. Si hay varias áreas hermanas (como Parrillera 1 y Parrillera 2) y consultas por el nombre compartido (ej. 'Parrillera'), devuelve la disponibilidad de todas.",
       parameters: {
         type: "object",
         properties: {

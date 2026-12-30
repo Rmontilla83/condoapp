@@ -260,6 +260,9 @@ export interface CommonArea {
   max_duration_hours: number | null;
   min_advance_hours: number;
   max_advance_days: number | null;
+  // Espera entre reservas y grupo compartido (migration 079).
+  cooldown_days?: number | null;
+  policy_group?: string | null;
 }
 
 export type PassStatus = "active" | "used" | "expired" | "cancelled";

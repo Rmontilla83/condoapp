@@ -171,11 +171,16 @@ export async function updateAmenityPolicies(formData: FormData): Promise<ActionR
     const maxDuration = toNullableNumber(row.max_duration_hours);
     const minAdvance = toNullableInt(row.min_advance_hours);
     const maxAdvance = toNullableInt(row.max_advance_days);
+    const cooldownDays = toNullableInt(row.cooldown_days);
+    const rawGroup = typeof row.policy_group === "string" ? row.policy_group.trim().toLowerCase().slice(0, 40) : "";
+    const policyGroup = rawGroup || null;
 
     if (maxPerWeek === undefined) return { error: "Máx reservas/semana inválido" };
     if (maxDuration === undefined) return { error: "Duración máxima inválida" };
     if (minAdvance === undefined) return { error: "Anticipación mínima inválida" };
     if (maxAdvance === undefined) return { error: "Anticipación máxima inválida" };
+    if (cooldownDays === undefined) return { error: "Días de espera inválidos" };
+    if (cooldownDays !== null && cooldownDays < 0) return { error: "Los días de espera no pueden ser negativos" };
 
     const { error } = await supabase
       .from("common_areas")
@@ -184,6 +189,8 @@ export async function updateAmenityPolicies(formData: FormData): Promise<ActionR
         max_duration_hours: maxDuration,
         min_advance_hours: minAdvance ?? 0,
         max_advance_days: maxAdvance,
+        cooldown_days: cooldownDays,
+        policy_group: policyGroup,
       })
       .eq("id", id)
       .eq("organization_id", profile!.organization_id!);

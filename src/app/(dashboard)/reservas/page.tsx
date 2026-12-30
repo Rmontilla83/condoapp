@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { getCurrentProfile } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
 import { ReserveDialog } from "./reserve-dialog";
 import { deudaQueImpideReservar } from "@/lib/reservas/deuda";
+import { usd } from "@/lib/format";
 import { CancelButton } from "./cancel-button";
 import {
   DEFAULT_TIME_ZONE,
@@ -73,7 +75,7 @@ export default async function ReservasPage() {
     supabase
       .from("common_areas")
       .select(
-        "id, name, description, capacity, rules, max_reservations_per_week, max_duration_hours, min_advance_hours, max_advance_days",
+        "id, name, description, capacity, rules, max_reservations_per_week, max_duration_hours, min_advance_hours, max_advance_days, cooldown_days, policy_group",
       )
       .eq("organization_id", profile.organization_id)
       .eq("is_active", true)
@@ -138,6 +140,18 @@ export default async function ReservasPage() {
         )}
       </div>
 
+      {deuda !== null && (
+        <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[14px] leading-relaxed text-amber-900">
+          Para reservar necesitas estar solvente con el condominio (tienes{" "}
+          <strong>{deuda.cuotas === 1 ? "1 cuota vencida" : `${deuda.cuotas} cuotas vencidas`}</strong> por{" "}
+          <strong>{usd(deuda.monto)}</strong>). Si ya pagaste, repórtalo en{" "}
+          <Link href="/pagos" className="font-medium underline">
+            Pagos
+          </Link>{" "}
+          y las reservas se habilitan de inmediato.
+        </p>
+      )}
+
       {/* Sin áreas cargadas, esta pantalla era un título y nada debajo, con un
           botón que abría un formulario sin opciones. Un vacío que no explica
           nada deja al propietario pensando que la app está rota. */}
@@ -175,6 +189,7 @@ export default async function ReservasPage() {
                       area.capacity ? `HASTA ${area.capacity} PERSONAS` : null,
                       area.max_duration_hours ? `MÁX. ${area.max_duration_hours} H` : null,
                       area.min_advance_hours ? `${area.min_advance_hours} H DE ANTICIPACIÓN` : null,
+                      area.cooldown_days ? `ESPERA ${area.cooldown_days} DÍAS` : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}

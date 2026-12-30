@@ -3,6 +3,7 @@ import { consultasDelConserje, type ConserjeContexto } from "./consultas";
 import { PALABRAS_SERVICIO, NOMBRE_CATEGORIA, enlaceWhatsApp, type CategoriaServicio } from "@/lib/servicios";
 import type { Turno } from "./conserje";
 import { sugerirAveria, type PropuestaAveria } from "./averia";
+import { detectarConsultaAreaEnTexto } from "@/lib/reservas/politicas";
 
 /**
  * Modo demo del conserje: responde SIN la API de Gemini.
@@ -358,7 +359,7 @@ async function responderIntencion(
       const areas = await q.areasComunes();
       const nombres = areas.areas.map((a) => a.name as string);
       const t = norm(texto + " " + ([...historial].reverse().slice(1).find((x) => x.role === "user")?.content ?? ""));
-      const area = nombres.find((n) => t.includes(norm(n).split(" ").pop() ?? norm(n)));
+      const area = detectarConsultaAreaEnTexto(nombres, t);
       if (!area) {
         return nombres.length
           ? `¿Qué área te interesa? Tenemos: ${nombres.join(", ")}.`
@@ -367,8 +368,21 @@ async function responderIntencion(
       if (!fecha) return `¿Para qué día quieres ${conArticulo(area)}? Puedes decirme "el sábado" o "15 de octubre".`;
       const d = await q.disponibilidad(area, fecha);
       if (!d.encontrada) return "No encontré esa área.";
-      const aviso = d.reservas_bloqueadas_por_deuda ? `
-${avisoDeuda(d.reservas_bloqueadas_por_deuda)}` : "";
+      const aviso = d.reservas_bloqueadas_por_deuda
+        ? `\n${avisoDeuda(d.reservas_bloqueadas_por_deuda)}`
+        : "";
+      if (d.multiple) {
+        const lineas = [`Disponibilidad para el ${fechaLarga(fecha)}:`];
+        for (const a of d.areas) {
+          lineas.push(
+            a.bloques_ocupados.length === 0
+              ? `• ${a.area}: libre todo el día`
+              : `• ${a.area}: ocupada de ${a.bloques_ocupados.map((b) => `${b.desde} a ${b.hasta}`).join(", ")}; el resto del día está libre`,
+          );
+        }
+        lineas.push(aviso ? aviso.trim() : "Puedes reservar cualquiera en la sección Reservas.");
+        return lineas.join("\n");
+      }
       if (d.bloques_ocupados.length === 0) {
         return `${cap(conArticulo(d.area))} está libre todo el ${fechaLarga(fecha)}.${aviso || " Puedes reservarlo en la sección Reservas."}`;
       }
@@ -386,6 +400,7 @@ ${avisoDeuda(d.reservas_bloqueadas_por_deuda)}` : "";
         if (x.capacity) pol.push(`hasta ${x.capacity} personas`);
         if (x.max_duration_hours) pol.push(`máx. ${x.max_duration_hours} h por reserva`);
         if (x.min_advance_hours) pol.push(`reservar con ${x.min_advance_hours} h de anticipación`);
+        if (x.cooldown_days && x.cooldown_days > 0) pol.push(`espera de ${x.cooldown_days} días entre reservas`);
         lineas.push(`• ${x.name}${pol.length ? ` (${pol.join(", ")})` : ""}${x.rules ? `. ${x.rules}` : ""}`);
       }
       lineas.push("Para saber si están libres, pregúntame por ejemplo: «¿está libre el caney el sábado?»");

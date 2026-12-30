@@ -45,19 +45,25 @@ export async function deudaQueImpideReservar(
   const hoy = todayInTimeZone((org?.timezone as string) || DEFAULT_TIME_ZONE);
   const { data: cuotas } = await db
     .from("invoices")
-    .select("id, amount, paid_amount, transactions(status)")
+    .select("id, unit_id, amount, paid_amount, transactions(status)")
     .in("unit_id", unidades)
     .in("status", [...ESTADOS_ABIERTOS])
     .lt("due_date", hoy);
 
   const vencidas = (cuotas ?? []).filter(
-    (c) => !((c.transactions ?? []) as { status: string }[]).some((t) => t.status === "pending"),
+    (c) =>
+      pendienteDe(c) > 0 &&
+      !((c.transactions ?? []) as { status: string }[]).some((t) => t.status === "pending"),
   );
   if (vencidas.length === 0) return null;
-  // Con un convenio de pago al día, la unidad cuenta como al día.
+  // Con un convenio de pago al día, solo se eximen las cuotas de esa unidad.
   const convenios = await conveniosActivos(db, profile.organization_id, hoy);
-  if (unidades.some((u) => convenios.get(u)?.alDia)) return null;
-  return { cuotas: vencidas.length, monto: vencidas.reduce((s, c) => s + pendienteDe(c), 0) };
+  const bloqueantes = vencidas.filter((c) => !convenios.get(c.unit_id as string)?.alDia);
+  if (bloqueantes.length === 0) return null;
+  return {
+    cuotas: bloqueantes.length,
+    monto: Math.round(bloqueantes.reduce((s, c) => s + pendienteDe(c), 0) * 100) / 100,
+  };
 }
 
 /** El mensaje, en un tono amable: se lee justo cuando el vecino quería reservar. */

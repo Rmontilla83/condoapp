@@ -1,10 +1,12 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { getCurrentProfile } from "@/lib/queries";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getCurrentProfile, getEffectiveRole } from "@/lib/queries";
 import { canTenantAct } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { deudaQueImpideReservar, mensajeDeudaReserva } from "@/lib/reservas/deuda";
+import { sumarDiasCalendario, verificarEsperaEntreReservas } from "@/lib/reservas/politicas";
 import { DEFAULT_TIME_ZONE, zonedToISO } from "@/lib/utils";
 
 export async function createReservation(formData: FormData) {
@@ -27,6 +29,16 @@ export async function createReservation(formData: FormData) {
   const startHour = formData.get("start_hour") as string;
   const endHour = formData.get("end_hour") as string;
   const notes = (formData.get("notes") as string)?.trim() || null;
+  const groupSizeRaw = ((formData.get("group_size") as string) ?? "").trim();
+
+  let groupSize: number | null = null;
+  if (groupSizeRaw) {
+    const parsed = Number(groupSizeRaw);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      return { error: "La cantidad de personas no es válida." };
+    }
+    groupSize = parsed;
+  }
 
   if (!areaId || !date || !startHour || !endHour) {
     return { error: "Completa todos los campos" };
@@ -61,7 +73,7 @@ export async function createReservation(formData: FormData) {
   const { data: area } = await supabase
     .from("common_areas")
     .select(
-      "id, max_reservations_per_week, max_duration_hours, min_advance_hours, max_advance_days",
+      "id, name, capacity, max_reservations_per_week, max_duration_hours, min_advance_hours, max_advance_days, cooldown_days, policy_group",
     )
     .eq("id", areaId)
     .eq("organization_id", profile.organization_id)
@@ -73,6 +85,15 @@ export async function createReservation(formData: FormData) {
   if (!area) {
     return { error: "Esa área ya no está disponible para reservar." };
   }
+
+  if (groupSize !== null && area.capacity != null && groupSize > Number(area.capacity)) {
+    return { error: `La capacidad máxima de ${area.name} es ${area.capacity} personas.` };
+  }
+
+  const notesFinal =
+    [groupSize !== null ? `Grupo: hasta ${groupSize} personas` : "", notes ?? ""]
+      .filter(Boolean)
+      .join(" · ") || null;
 
   const startDt = new Date(startTime);
   const endDt = new Date(endTime);
@@ -106,7 +127,48 @@ export async function createReservation(formData: FormData) {
     }
   }
 
-  // Máximo de reservas por semana (lun-dom) del mismo residente
+  // Resolver áreas hermanas (policy_group) y miembros de la misma unidad para
+  // que los límites semanales y de espera no se evadan entre parrilleras o cónyuges.
+  const adminDb = createAdminClient();
+  let areaIdsPolitica = [areaId];
+  if (area.policy_group) {
+    const { data: hermanas } = await adminDb
+      .from("common_areas")
+      .select("id")
+      .eq("organization_id", profile.organization_id)
+      .eq("policy_group", area.policy_group);
+    const ids = (hermanas ?? []).map((h) => h.id as string);
+    if (ids.length > 0) areaIdsPolitica = ids;
+  }
+  const etiquetaArea =
+    areaIdsPolitica.length > 1
+      ? area.policy_group === "parrillera"
+        ? "las parrilleras"
+        : "estas áreas"
+      : (area.name as string);
+
+  let personasAContar = [profile.id];
+  if (getEffectiveRole(profile) === "resident") {
+    const { data: misUnidades } = await adminDb
+      .from("unit_members")
+      .select("unit_id, units!inner(organization_id)")
+      .eq("profile_id", profile.id)
+      .eq("active", true)
+      .eq("units.organization_id", profile.organization_id);
+    const unitIds = (misUnidades ?? []).map((m) => m.unit_id as string);
+    if (unitIds.length > 0) {
+      const { data: coMiembros } = await adminDb
+        .from("unit_members")
+        .select("profile_id")
+        .in("unit_id", unitIds)
+        .eq("active", true);
+      personasAContar = [
+        ...new Set([profile.id, ...(coMiembros ?? []).map((m) => m.profile_id as string)]),
+      ];
+    }
+  }
+
+  // Máximo de reservas por semana (lun-dom) de la unidad/residente
   if (area.max_reservations_per_week != null) {
     // La semana también es la del condominio: partimos del día elegido a
     // medianoche local y retrocedemos hasta el lunes, en días de calendario.
@@ -121,19 +183,48 @@ export async function createReservation(formData: FormData) {
     const monday = new Date(zonedToISO(lunesISO, "00:00", zona));
     const nextMonday = new Date(zonedToISO(siguienteLunesISO, "00:00", zona));
 
-    const { count } = await supabase
+    const { count } = await adminDb
       .from("reservations")
       .select("id", { count: "exact", head: true })
-      .eq("common_area_id", areaId)
-      .eq("reserved_by", profile.id)
+      .in("common_area_id", areaIdsPolitica)
+      .in("reserved_by", personasAContar)
       .eq("status", "confirmed")
       .gte("start_time", monday.toISOString())
       .lt("start_time", nextMonday.toISOString());
 
     if ((count ?? 0) >= area.max_reservations_per_week) {
       return {
-        error: `Ya alcanzaste el máximo de ${area.max_reservations_per_week} reserva(s) por semana para esta amenidad.`,
+        error: `Ya alcanzaste el máximo de ${area.max_reservations_per_week} reserva(s) por semana para ${etiquetaArea}.`,
       };
+    }
+  }
+
+  // Días de espera entre reservas de la misma unidad/residente (ej. 5 días)
+  const cooldownDays = area.cooldown_days != null ? Number(area.cooldown_days) : null;
+  if (cooldownDays && cooldownDays > 0) {
+    const desdeISO = zonedToISO(sumarDiasCalendario(date, -(cooldownDays + 2)), "00:00", zona);
+    const hastaISO = zonedToISO(sumarDiasCalendario(date, cooldownDays + 3), "00:00", zona);
+    const { data: cercanas } = await adminDb
+      .from("reservations")
+      .select("start_time")
+      .in("common_area_id", areaIdsPolitica)
+      .in("reserved_by", personasAContar)
+      .eq("status", "confirmed")
+      .gte("start_time", desdeISO)
+      .lt("start_time", hastaISO);
+
+    const fmtLocal = new Intl.DateTimeFormat("en-CA", { timeZone: zona });
+    const fechasExistentes = (cercanas ?? []).map((r) =>
+      fmtLocal.format(new Date(r.start_time as string)),
+    );
+    const espera = verificarEsperaEntreReservas({
+      fechaNueva: date,
+      fechasExistentes,
+      cooldownDays,
+      etiquetaArea,
+    });
+    if (espera.bloqueada) {
+      return { error: espera.mensaje };
     }
   }
 
@@ -156,7 +247,7 @@ export async function createReservation(formData: FormData) {
     start_time: startTime,
     end_time: endTime,
     status: "confirmed",
-    notes,
+    notes: notesFinal,
   });
 
   if (error) {

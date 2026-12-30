@@ -13,6 +13,8 @@ interface PolicyDraft {
   max_duration_hours: string;
   min_advance_hours: string;
   max_advance_days: string;
+  cooldown_days: string;
+  policy_group: string;
 }
 
 function toStr(v: number | null): string {
@@ -28,6 +30,8 @@ export function AmenityPoliciesForm({ areas }: { areas: CommonArea[] }) {
       max_duration_hours: toStr(a.max_duration_hours),
       min_advance_hours: a.min_advance_hours ? String(a.min_advance_hours) : "",
       max_advance_days: toStr(a.max_advance_days),
+      cooldown_days: a.cooldown_days ? String(a.cooldown_days) : "",
+      policy_group: a.policy_group ?? "",
     })),
   );
   const [loading, setLoading] = useState(false);
@@ -50,6 +54,8 @@ export function AmenityPoliciesForm({ areas }: { areas: CommonArea[] }) {
           max_duration_hours: d.max_duration_hours,
           min_advance_hours: d.min_advance_hours,
           max_advance_days: d.max_advance_days,
+          cooldown_days: d.cooldown_days,
+          policy_group: d.policy_group,
         })),
       ),
     );
@@ -108,6 +114,22 @@ export function AmenityPoliciesForm({ areas }: { areas: CommonArea[] }) {
               onChange={(v) => update(d.id, "max_advance_days", v)}
               placeholder="Sin límite"
             />
+            <Field
+              label="Espera entre reservas (días)"
+              value={d.cooldown_days}
+              onChange={(v) => update(d.id, "cooldown_days", v)}
+              placeholder="Sin espera"
+            />
+            <div className="space-y-1.5">
+              <label className="font-meta text-mute">Grupo compartido</label>
+              <Input
+                type="text"
+                maxLength={40}
+                value={d.policy_group}
+                placeholder="Opcional, ej: parrillera"
+                onChange={(e) => update(d.id, "policy_group", e.target.value)}
+              />
+            </div>
           </div>
         </div>
       ))}

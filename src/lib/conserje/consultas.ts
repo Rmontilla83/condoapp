@@ -8,6 +8,7 @@ import { PAYMENT_METHOD_LABELS } from "@/lib/labels";
 import { NOMBRE_CATEGORIA } from "@/lib/servicios";
 import type { BankAccount } from "@/types/database";
 import { hora12 } from "@/lib/format";
+import { buscarAreasCoincidentes } from "@/lib/reservas/politicas";
 
 /**
  * Lo que el conserje sabe de QUIÉN pregunta. Se arma en el servidor a partir de
@@ -207,7 +208,9 @@ export function consultasDelConserje(ctx: ConserjeContexto) {
   async function areasComunes() {
     const { data } = await db
       .from("common_areas")
-      .select("name, description, capacity, rules, max_reservations_per_week, max_duration_hours, min_advance_hours, max_advance_days")
+      .select(
+        "name, description, capacity, rules, max_reservations_per_week, max_duration_hours, min_advance_hours, max_advance_days, cooldown_days, policy_group",
+      )
       .eq("organization_id", ctx.orgId)
       .eq("is_active", true)
       .order("name");
@@ -225,37 +228,44 @@ export function consultasDelConserje(ctx: ConserjeContexto) {
   async function bloqueoPorDeuda(): Promise<{ cuotas: number; monto: number } | null> {
     const ids = ctx.unidades.map((u) => u.id);
     if (ids.length === 0) return null;
+    const hoy = todayInTimeZone(ctx.timezone);
     const { data } = await db
       .from("invoices")
-      .select("amount, paid_amount, transactions(status)")
+      .select("unit_id, amount, paid_amount, transactions(status)")
       .in("unit_id", ids)
       .in("status", [...ESTADOS_ABIERTOS])
-      .lt("due_date", todayInTimeZone(ctx.timezone));
+      .lt("due_date", hoy);
     const vencidas = (data ?? []).filter(
-      (c) => !((c.transactions ?? []) as { status: string }[]).some((t) => t.status === "pending"),
+      (c) =>
+        pendienteDe(c) > 0 &&
+        !((c.transactions ?? []) as { status: string }[]).some((t) => t.status === "pending"),
     );
     if (!vencidas.length) return null;
-    const convenios = await conveniosActivos(db, ctx.orgId, todayInTimeZone(ctx.timezone));
-    if (ids.some((u) => convenios.get(u)?.alDia)) return null;
-    return { cuotas: vencidas.length, monto: r2(vencidas.reduce((s, c) => s + pendienteDe(c), 0)) };
+    const convenios = await conveniosActivos(db, ctx.orgId, hoy);
+    const bloqueantes = vencidas.filter((c) => !convenios.get(c.unit_id as string)?.alDia);
+    if (!bloqueantes.length) return null;
+    return { cuotas: bloqueantes.length, monto: r2(bloqueantes.reduce((s, c) => s + pendienteDe(c), 0)) };
   }
 
   async function disponibilidad(area: string, fecha: string) {
     // Comparación en JS y no con ilike: PostgREST traduce `*` a `%` y no hay
-    // forma de escaparlo. Acepta coincidencia parcial ("playa" → "Playa").
+    // forma de escaparlo. Si hay áreas hermanas ("Parrillera 1", "Parrillera 2")
+    // y se consulta "parrillera", devuelve la disponibilidad de todas.
     const { data: areas } = await db
       .from("common_areas")
-      .select("id, name")
+      .select("id, name, capacity, cooldown_days, policy_group")
       .eq("organization_id", ctx.orgId)
       .eq("is_active", true);
-    const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
-    const buscado = norm(area);
-    const lista = areas ?? [];
-    const encontrada =
-      lista.find((a) => norm(a.name as string) === buscado) ??
-      lista.find((a) => norm(a.name as string).includes(buscado) || buscado.includes(norm(a.name as string)));
-    if (!encontrada) {
-      return { encontrada: false as const, areas_disponibles: lista.map((a) => a.name as string) };
+    const lista = (areas ?? []) as Array<{
+      id: string;
+      name: string;
+      capacity: number | null;
+      cooldown_days: number | null;
+      policy_group: string | null;
+    }>;
+    const { coincidencias } = buscarAreasCoincidentes(lista, area);
+    if (coincidencias.length === 0) {
+      return { encontrada: false as const, areas_disponibles: lista.map((a) => a.name) };
     }
 
     let desde: string, hasta: string;
@@ -269,24 +279,49 @@ export function consultasDelConserje(ctx: ConserjeContexto) {
 
     const { data: reservas } = await db
       .from("reservations")
-      .select("start_time, end_time")
-      .eq("common_area_id", encontrada.id)
+      .select("common_area_id, start_time, end_time")
+      .in("common_area_id", coincidencias.map((a) => a.id))
       .eq("status", "confirmed")
       .lt("start_time", hasta)
       .gt("end_time", desde)
       .order("start_time");
 
     const hora = (iso: string) => hora12(new Date(iso), ctx.timezone);
+    const porArea = new Map<string, Array<{ desde: string; hasta: string }>>();
+    for (const r of reservas ?? []) {
+      const id = r.common_area_id as string;
+      const arr = porArea.get(id) ?? [];
+      arr.push({ desde: hora(r.start_time as string), hasta: hora(r.end_time as string) });
+      porArea.set(id, arr);
+    }
+
+    const detalleAreas = coincidencias.map((a) => ({
+      area: a.name,
+      capacidad: a.capacity,
+      espera_dias: a.cooldown_days ?? null,
+      bloques_ocupados: porArea.get(a.id) ?? [],
+    }));
+    const bloqueo = await bloqueoPorDeuda();
+
+    if (coincidencias.length === 1) {
+      const unica = detalleAreas[0];
+      return {
+        encontrada: true as const,
+        multiple: false as const,
+        area: unica.area,
+        fecha,
+        reservas_bloqueadas_por_deuda: bloqueo,
+        bloques_ocupados: unica.bloques_ocupados,
+        areas: detalleAreas,
+      };
+    }
 
     return {
       encontrada: true as const,
-      area: encontrada.name as string,
+      multiple: true as const,
       fecha,
-      reservas_bloqueadas_por_deuda: await bloqueoPorDeuda(),
-      bloques_ocupados: (reservas ?? []).map((r) => ({
-        desde: hora(r.start_time as string),
-        hasta: hora(r.end_time as string),
-      })),
+      reservas_bloqueadas_por_deuda: bloqueo,
+      areas: detalleAreas,
     };
   }
 

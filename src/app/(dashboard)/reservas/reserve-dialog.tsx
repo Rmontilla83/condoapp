@@ -21,6 +21,8 @@ interface Area {
   max_duration_hours: number | null;
   min_advance_hours: number;
   max_advance_days: number | null;
+  cooldown_days?: number | null;
+  policy_group?: string | null;
 }
 
 function policyHints(a: Area): string[] {
@@ -30,6 +32,11 @@ function policyHints(a: Area): string[] {
   if (a.max_duration_hours != null) hints.push(`Hasta ${a.max_duration_hours} h por reserva`);
   if (a.min_advance_hours > 0) hints.push(`Anticipación mínima ${a.min_advance_hours} h`);
   if (a.max_advance_days != null) hints.push(`Hasta ${a.max_advance_days} días de anticipación`);
+  if (a.cooldown_days && a.cooldown_days > 0) {
+    hints.push(
+      `Espera de ${a.cooldown_days} días entre reservas${a.policy_group ? " (compartida entre espacios del mismo grupo)" : ""}`,
+    );
+  }
   return hints;
 }
 
@@ -59,6 +66,7 @@ export function ReserveDialog({
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [selectedAreaId, setSelectedAreaId] = useState("");
+  const [groupSize, setGroupSize] = useState("10");
 
   const selectedArea = areas.find((a) => a.id === selectedAreaId);
   const hints = selectedArea ? policyHints(selectedArea) : [];
@@ -127,7 +135,10 @@ export function ReserveDialog({
                   id="area_id"
                   name="area_id"
                   value={selectedAreaId}
-                  onChange={(e) => setSelectedAreaId(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedAreaId(e.target.value);
+                    setGroupSize("10");
+                  }}
                   className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm"
                   required
                 >
@@ -154,6 +165,23 @@ export function ReserveDialog({
                   </div>
                 )}
               </div>
+              {selectedArea?.capacity != null && selectedArea.capacity >= 20 && (
+                <div className="space-y-2">
+                  <Label htmlFor="group_size">Cantidad de personas</Label>
+                  <select
+                    id="group_size"
+                    name="group_size"
+                    value={groupSize}
+                    onChange={(e) => setGroupSize(e.target.value)}
+                    className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm"
+                  >
+                    <option value="10">Hasta 10 personas</option>
+                    <option value={String(selectedArea.capacity)}>
+                      Hasta {selectedArea.capacity} personas
+                    </option>
+                  </select>
+                </div>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="date">Fecha</Label>
                 <Input id="date" name="date" type="date" min={manana} required />
