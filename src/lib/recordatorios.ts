@@ -22,7 +22,10 @@ function hoyEn(tz: string) {
   return todayInTimeZone(tz || "America/Caracas");
 }
 
-export async function recordarMorosidad(orgId: string, soloUnidad?: string): Promise<{ unidades: number; avisados: number }> {
+export async function recordarMorosidad(
+  orgId: string,
+  soloUnidad?: string,
+): Promise<{ unidades: number; avisados: number; omitidasPorRevision: number }> {
   const db = createAdminClient();
   const { data: org } = await db.from("organizations").select("timezone").eq("id", orgId).single();
   const hoy = hoyEn(org?.timezone as string);
@@ -33,7 +36,20 @@ export async function recordarMorosidad(orgId: string, soloUnidad?: string): Pro
     .eq("organization_id", orgId)
     .in("status", [...ESTADOS_ABIERTOS]);
   if (soloUnidad) q = q.eq("unit_id", soloUnidad);
-  const { data: cuotas } = await q;
+  const [{ data: cuotas }, { data: enRevision }] = await Promise.all([
+    q,
+    db
+      .from("transactions")
+      .select("invoices!inner(unit_id, organization_id)")
+      .eq("invoices.organization_id", orgId)
+      .eq("status", "pending"),
+  ]);
+
+  const unidadesEnRevision = new Set<string>();
+  for (const t of enRevision ?? []) {
+    const inv = (Array.isArray(t.invoices) ? t.invoices[0] : t.invoices) as { unit_id?: string } | null;
+    if (inv?.unit_id) unidadesEnRevision.add(inv.unit_id);
+  }
 
   const porUnidad = new Map<string, { total: number; n: number; etiqueta: string }>();
   for (const c of cuotas ?? []) {
@@ -46,11 +62,18 @@ export async function recordarMorosidad(orgId: string, soloUnidad?: string): Pro
     porUnidad.set(k, v);
   }
 
-  // Quien cumple su convenio de pago no recibe recordatorios de morosidad.
+  // Quien cumple su convenio de pago o ya reportó un comprobante en revisión no recibe recordatorios de morosidad.
   const convenios = await conveniosActivos(db, orgId, hoy);
   let avisados = 0;
+  let enviables = 0;
+  let omitidasPorRevision = 0;
   for (const [unitId, v] of porUnidad) {
     if (convenios.get(unitId)?.alDia) continue;
+    if (unidadesEnRevision.has(unitId)) {
+      omitidasPorRevision += 1;
+      continue;
+    }
+    enviables += 1;
     const r = await notificar(orgId, await perfilesDeUnidad(unitId), {
       tipo: "recordatorio_pago",
       titulo: `Tienes ${v.n === 1 ? "una cuota vencida" : `${v.n} cuotas vencidas`}: ${usd(v.total)}`,
@@ -61,7 +84,7 @@ export async function recordarMorosidad(orgId: string, soloUnidad?: string): Pro
     });
     avisados += r.avisados;
   }
-  return { unidades: porUnidad.size, avisados };
+  return { unidades: enviables, avisados, omitidasPorRevision };
 }
 
 /** Cron diario: 3 días antes del vencimiento y el día después de vencida. */

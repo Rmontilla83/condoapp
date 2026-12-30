@@ -43,7 +43,7 @@ export default async function AdminPage() {
     getOrgMaintenance(profile.organization_id),
     supabase
       .from("transactions")
-      .select("*, invoices(description, units(unit_number, block))")
+      .select("*, invoices(unit_id, description, units(unit_number, block))")
       .eq("status", "pending")
       .order("paid_at", { ascending: false }),
     supabase
@@ -189,7 +189,16 @@ export default async function AdminPage() {
     const pr = (Array.isArray(d.profiles) ? d.profiles[0] : d.profiles) as { full_name?: string; phone?: string } | null;
     contacto.set(d.unit_id as string, { nombre: pr?.full_name || null, telefono: pr?.phone || null });
   }
-  const morososConContacto = morosos.map((m) => ({ ...m, ...(contacto.get(m.id) ?? { nombre: null, telefono: null }) }));
+  const enRevisionPorUnidad = new Set<string>();
+  for (const p of pendingPaymentsRaw) {
+    const inv = (Array.isArray(p.invoices) ? p.invoices[0] : p.invoices) as { unit_id?: string } | null;
+    if (inv?.unit_id) enRevisionPorUnidad.add(inv.unit_id);
+  }
+  const morososConContacto = morosos.map((m) => ({
+    ...m,
+    ...(contacto.get(m.id) ?? { nombre: null, telefono: null }),
+    enRevision: enRevisionPorUnidad.has(m.id),
+  }));
 
   // Desglose de mantenimiento abierto (para que el KPI sea claro)
   const openMaintenance = maintenance.filter(

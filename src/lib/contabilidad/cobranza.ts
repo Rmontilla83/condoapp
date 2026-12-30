@@ -2,8 +2,39 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { distributeExact } from "@/lib/cobranza/compute-invoices";
 import { ESTADOS_ABIERTOS, pendienteDe } from "@/lib/cuotas";
 import { compararUnidades } from "@/lib/units/orden";
+import {
+  agruparUltimoPago,
+  clavePeriodoDe,
+  construirColumnasPeriodo,
+  etiquetaPeriodo,
+  type ColumnaPeriodo,
+  type MovimientoPagoEntrada,
+  type UltimoPago,
+} from "./periodos";
+
+export {
+  construirColumnasPeriodo,
+  clavePeriodoDe,
+  etiquetaPeriodo,
+  type ColumnaPeriodo,
+  type UltimoPago,
+};
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+
+async function paginar<T>(
+  consultar: (desde: number, hasta: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const salida: T[] = [];
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await consultar(i, i + 999);
+    if (error) throw new Error(error.message);
+    const filas = data ?? [];
+    salida.push(...filas);
+    if (filas.length < 1000) break;
+  }
+  return salida;
+}
 
 /** Días entre dos fechas YYYY-MM-DD (b − a). */
 export function diasEntre(a: string, b: string): number {
@@ -135,10 +166,14 @@ export interface FilaAntiguedad {
   propietario: string;
   telefono: string | null;
   tramos: Record<Tramo, number>;
+  periodos: Record<string, number>;
   total: number;
   vencido: number;
   diasMayor: number;
   saldoAFavor: number;
+  porAprobar: number;
+  porAprobarCantidad: number;
+  ultimoPago: UltimoPago | null;
   convenio: EstadoConvenio | null;
 }
 
@@ -150,23 +185,86 @@ export function tramoDe(diasVencida: number): Tramo {
   return "d90mas";
 }
 
-export async function antiguedadDeSaldos(db: SupabaseClient, orgId: string, hoy: string): Promise<FilaAntiguedad[]> {
-  const [{ data: unidades }, { data: cuotas }, { data: creditos }, { data: duenos }, convenios] = await Promise.all([
-    db.from("units").select("id, unit_number, block").eq("organization_id", orgId),
-    db
-      .from("invoices")
-      .select("unit_id, amount, paid_amount, due_date")
-      .eq("organization_id", orgId)
-      .in("status", [...ESTADOS_ABIERTOS]),
-    db.from("unit_credits").select("unit_id, amount").eq("organization_id", orgId),
-    db
-      .from("unit_members")
-      .select("unit_id, profiles(full_name, phone), units!inner(organization_id)")
-      .eq("role", "owner")
-      .eq("active", true)
-      .eq("units.organization_id", orgId),
-    conveniosActivos(db, orgId, hoy),
-  ]);
+export async function antiguedadDeSaldos(
+  db: SupabaseClient,
+  orgId: string,
+  hoy: string,
+  tz = "America/Caracas",
+): Promise<FilaAntiguedad[]> {
+  const diaLocal = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: tz });
+
+  const [{ data: unidades }, cuotas, creditos, pagosPendientes, pagosAprobados, { data: duenos }, convenios] =
+    await Promise.all([
+      db.from("units").select("id, unit_number, block").eq("organization_id", orgId),
+      paginar<{
+        id: string;
+        unit_id: string;
+        amount: number | string;
+        paid_amount: number | string | null;
+        due_date: string;
+        kind: string | null;
+      }>((desde, hasta) =>
+        db
+          .from("invoices")
+          .select("id, unit_id, amount, paid_amount, due_date, kind")
+          .eq("organization_id", orgId)
+          .in("status", [...ESTADOS_ABIERTOS])
+          .order("id")
+          .range(desde, hasta),
+      ),
+      paginar<{
+        id: string;
+        unit_id: string;
+        amount: number | string;
+        kind: string | null;
+        paid_at: string | null;
+        payment_group_id: string | null;
+      }>((desde, hasta) =>
+        db
+          .from("unit_credits")
+          .select("id, unit_id, amount, kind, paid_at, payment_group_id")
+          .eq("organization_id", orgId)
+          .order("id")
+          .range(desde, hasta),
+      ),
+      paginar<{
+        id: string;
+        amount: number | string;
+        payment_group_id: string | null;
+        invoices: { unit_id: string; organization_id: string } | { unit_id: string; organization_id: string }[];
+      }>((desde, hasta) =>
+        db
+          .from("transactions")
+          .select("id, amount, payment_group_id, invoices!inner(unit_id, organization_id)")
+          .eq("invoices.organization_id", orgId)
+          .eq("status", "pending")
+          .order("id")
+          .range(desde, hasta),
+      ),
+      paginar<{
+        id: string;
+        amount: number | string;
+        paid_at: string | null;
+        payment_group_id: string | null;
+        invoices: { unit_id: string; organization_id: string } | { unit_id: string; organization_id: string }[];
+      }>((desde, hasta) =>
+        db
+          .from("transactions")
+          .select("id, amount, paid_at, payment_group_id, invoices!inner(unit_id, organization_id)")
+          .eq("invoices.organization_id", orgId)
+          .eq("status", "approved")
+          .neq("payment_method", "credit")
+          .order("id")
+          .range(desde, hasta),
+      ),
+      db
+        .from("unit_members")
+        .select("unit_id, profiles(full_name, phone), units!inner(organization_id)")
+        .eq("role", "owner")
+        .eq("active", true)
+        .eq("units.organization_id", orgId),
+      conveniosActivos(db, orgId, hoy),
+    ]);
 
   const vacio = (): Record<Tramo, number> => ({ corriente: 0, d30: 0, d60: 0, d90: 0, d90mas: 0 });
   const filas = new Map<string, FilaAntiguedad>();
@@ -178,28 +276,86 @@ export async function antiguedadDeSaldos(db: SupabaseClient, orgId: string, hoy:
       propietario: "",
       telefono: null,
       tramos: vacio(),
+      periodos: {},
       total: 0,
       vencido: 0,
       diasMayor: 0,
       saldoAFavor: 0,
+      porAprobar: 0,
+      porAprobarCantidad: 0,
+      ultimoPago: null,
       convenio: convenios.get(u.id as string) ?? null,
     });
   }
-  for (const c of cuotas ?? []) {
-    const f = filas.get(c.unit_id as string);
+  for (const c of cuotas) {
+    const f = filas.get(c.unit_id);
     if (!f) continue;
     const falta = pendienteDe(c);
     if (falta <= 0) continue;
-    const dias = diasEntre(c.due_date as string, hoy);
-    f.tramos[tramoDe(dias)] = r2(f.tramos[tramoDe(dias)] + falta);
+    const dias = diasEntre(c.due_date, hoy);
+    const tramo = tramoDe(dias);
+    f.tramos[tramo] = r2(f.tramos[tramo] + falta);
+    const periodo = clavePeriodoDe({ kind: c.kind, due_date: c.due_date });
+    f.periodos[periodo] = r2((f.periodos[periodo] ?? 0) + falta);
     f.total = r2(f.total + falta);
     if (dias > 0) f.vencido = r2(f.vencido + falta);
     f.diasMayor = Math.max(f.diasMayor, dias);
   }
-  for (const c of creditos ?? []) {
-    const f = filas.get(c.unit_id as string);
+
+  const movimientosPago: MovimientoPagoEntrada[] = [];
+  for (const c of creditos) {
+    const f = filas.get(c.unit_id);
     if (f) f.saldoAFavor = r2(f.saldoAFavor + Number(c.amount));
+    if (c.kind === "deposit" && c.paid_at) {
+      movimientosPago.push({
+        id: `cred:${c.id}`,
+        unitId: c.unit_id,
+        paidAt: c.paid_at,
+        fechaLocal: diaLocal(c.paid_at),
+        monto: Number(c.amount),
+        groupId: c.payment_group_id,
+      });
+    }
   }
+
+  const gruposPorAprobar = new Map<string, Set<string>>();
+  for (const t of pagosPendientes) {
+    const inv = Array.isArray(t.invoices) ? t.invoices[0] : t.invoices;
+    const f = inv ? filas.get(inv.unit_id) : undefined;
+    if (!f) continue;
+    f.porAprobar = r2(f.porAprobar + Number(t.amount));
+    let set = gruposPorAprobar.get(f.unitId);
+    if (!set) {
+      set = new Set();
+      gruposPorAprobar.set(f.unitId, set);
+    }
+    set.add(t.payment_group_id ?? t.id);
+  }
+  for (const [unitId, set] of gruposPorAprobar) {
+    const f = filas.get(unitId);
+    if (f) f.porAprobarCantidad = set.size;
+  }
+
+  for (const t of pagosAprobados) {
+    if (!t.paid_at) continue;
+    const inv = Array.isArray(t.invoices) ? t.invoices[0] : t.invoices;
+    if (!inv) continue;
+    movimientosPago.push({
+      id: `tx:${t.id}`,
+      unitId: inv.unit_id,
+      paidAt: t.paid_at,
+      fechaLocal: diaLocal(t.paid_at),
+      monto: Number(t.amount),
+      groupId: t.payment_group_id,
+    });
+  }
+
+  const ultimosPagos = agruparUltimoPago(movimientosPago);
+  for (const [unitId, ultimo] of ultimosPagos) {
+    const f = filas.get(unitId);
+    if (f) f.ultimoPago = ultimo;
+  }
+
   for (const d of duenos ?? []) {
     const f = filas.get(d.unit_id as string);
     const p = (Array.isArray(d.profiles) ? d.profiles[0] : d.profiles) as { full_name: string | null; phone: string | null } | null;

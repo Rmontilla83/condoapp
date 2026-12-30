@@ -1,9 +1,10 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentProfile, getOrganization } from "@/lib/queries";
 import { isAdminRole } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayInTimeZone } from "@/lib/utils";
-import { antiguedadDeSaldos, TRAMOS } from "@/lib/contabilidad/cobranza";
+import { antiguedadDeSaldos, construirColumnasPeriodo, TRAMOS } from "@/lib/contabilidad/cobranza";
 import { usd } from "@/lib/format";
 import { Cifra, Cifras, Encabezado, Pestanas, PESTANAS_CUENTAS } from "@/components/contabilidad/ui";
 import { TablaAntiguedad } from "./tabla-antiguedad";
@@ -16,12 +17,19 @@ export default async function CuentasPage() {
   if (!isAdminRole(profile)) redirect("/dashboard");
 
   const org = await getOrganization(profile.organization_id);
-  const hoy = todayInTimeZone((org?.timezone as string) || undefined);
+  const tz = (org?.timezone as string) || "America/Caracas";
+  const hoy = todayInTimeZone(tz);
   const [filas, pendientes] = await Promise.all([
-    antiguedadDeSaldos(createAdminClient(), profile.organization_id, hoy),
+    antiguedadDeSaldos(createAdminClient(), profile.organization_id, hoy, tz),
     pendientesDeVerificacion(profile.organization_id),
   ]);
   const enVerificacion = filas.filter((f) => pendientes.has(f.unitId)).length;
+  const columnasPeriodo = construirColumnasPeriodo(
+    filas.map((f) => f.periodos),
+    hoy,
+  );
+  const unidadesPorAprobar = filas.filter((f) => f.porAprobar > 0).length;
+  const totalPorAprobar = filas.reduce((s, f) => s + f.porAprobar, 0);
 
   const total = filas.reduce((s, f) => s + f.total, 0);
   const vencido = filas.reduce((s, f) => s + f.vencido, 0);
@@ -35,7 +43,7 @@ export default async function CuentasPage() {
       <Encabezado
         eyebrow="CONTABILIDAD"
         titulo="Cuentas por cobrar"
-        descripcion={<>Lo que debe cada unidad al {fechaCorte}, ordenado por antigüedad. Toca una unidad para ver su estado de cuenta, registrar un pago o acordar un convenio.</>}
+        descripcion={<>Lo que debe cada unidad al {fechaCorte}, por mes o por antigüedad. Toca una unidad para ver su estado de cuenta, registrar un pago o acordar un convenio.</>}
       />
       <Pestanas items={PESTANAS_CUENTAS} actual="/admin/cuentas" />
 
@@ -77,6 +85,15 @@ export default async function CuentasPage() {
         </section>
       )}
 
+      {unidadesPorAprobar > 0 && (
+        <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900" data-print-hide>
+          {unidadesPorAprobar} unidad{unidadesPorAprobar !== 1 ? "es tienen" : " tiene"} comprobantes pendientes por aprobar ({usd(totalPorAprobar)} en total). Revísalos antes de enviar cobranza para no escribirle a quien ya pagó.{" "}
+          <Link href="/admin#pagos" className="font-medium underline">
+            Revisar comprobantes
+          </Link>
+        </p>
+      )}
+
       {enVerificacion > 0 && (
         <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900" data-print-hide>
           {enVerificacion} de {filas.length} unidades tienen algún dato en verificación con la Junta (propietario, alícuota, marina, contacto o puesto). Están marcadas en la lista, y al abrir cada una se ve cuál es. La deuda se cobra con normalidad.
@@ -90,13 +107,18 @@ export default async function CuentasPage() {
           torre: f.torre,
           propietario: f.propietario,
           tramos: f.tramos,
+          periodos: f.periodos,
           total: f.total,
           vencido: f.vencido,
           diasMayor: f.diasMayor,
           saldoAFavor: f.saldoAFavor,
+          porAprobar: f.porAprobar,
+          porAprobarCantidad: f.porAprobarCantidad,
+          ultimoPago: f.ultimoPago,
           convenio: f.convenio ? { alDia: f.convenio.alDia, atraso: f.convenio.atraso } : null,
           verificacion: pendientes.has(f.unitId) ? resumenPendientes(pendientes.get(f.unitId)!) : null,
         }))}
+        columnasPeriodo={columnasPeriodo}
         fecha={hoy}
       />
     </div>

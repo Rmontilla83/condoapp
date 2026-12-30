@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { usd } from "@/lib/format";
 import { coincide } from "@/lib/buscar";
+import { descargarXlsx, generarXlsx, type ColumnaExcel } from "@/lib/excel";
+import { fechaCortaLatina, type ColumnaPeriodo, type UltimoPago } from "@/lib/contabilidad/periodos";
 import { Paginacion, POR_PAGINA } from "@/components/paginacion";
 import { tabla, Vacio } from "@/components/contabilidad/ui";
 import { EtiquetaVerificacion } from "@/components/contabilidad/aviso-verificacion";
@@ -15,26 +17,39 @@ interface Fila {
   torre: string;
   propietario: string;
   tramos: Record<Tramo, number>;
+  periodos: Record<string, number>;
   total: number;
   vencido: number;
   diasMayor: number;
   saldoAFavor: number;
+  porAprobar: number;
+  porAprobarCantidad: number;
+  ultimoPago: UltimoPago | null;
   convenio: { alDia: boolean; atraso: number } | null;
   /** Datos de la unidad que siguen en verificación, o null si no hay ninguno. */
   verificacion?: string | null;
 }
 
-const COLUMNAS: { clave: Tramo; texto: string }[] = [
-  { clave: "corriente", texto: "Por vencer" },
-  { clave: "d30", texto: "1–30" },
-  { clave: "d60", texto: "31–60" },
-  { clave: "d90", texto: "61–90" },
-  { clave: "d90mas", texto: "+90" },
+const COLUMNAS_DIAS: { clave: Tramo; texto: string; excel: string }[] = [
+  { clave: "corriente", texto: "Por vencer", excel: "Por vencer" },
+  { clave: "d30", texto: "1–30", excel: "1–30 días" },
+  { clave: "d60", texto: "31–60", excel: "31–60 días" },
+  { clave: "d90", texto: "61–90", excel: "61–90 días" },
+  { clave: "d90mas", texto: "+90", excel: "+90 días" },
 ];
 
 const monto = (n: number) => (n > 0 ? usd(n) : <span className="text-mute/50">—</span>);
 
-export function TablaAntiguedad({ filas, fecha }: { filas: Fila[]; fecha: string }) {
+export function TablaAntiguedad({
+  filas,
+  columnasPeriodo,
+  fecha,
+}: {
+  filas: Fila[];
+  columnasPeriodo: ColumnaPeriodo[];
+  fecha: string;
+}) {
+  const [vista, setVista] = useState<"mes" | "dias">("mes");
   const [torre, setTorre] = useState("");
   const [soloDeuda, setSoloDeuda] = useState(true);
   const [busca, setBusca] = useState("");
@@ -58,53 +73,88 @@ export function TablaAntiguedad({ filas, fecha }: { filas: Fila[]; fecha: string
   const actual = Math.min(pagina, paginas);
   const enPagina = visibles.slice((actual - 1) * POR_PAGINA, actual * POR_PAGINA);
 
-  const suma = (k: Tramo) => visibles.reduce((s, f) => s + f.tramos[k], 0);
+  const sumaTramo = (k: Tramo) => visibles.reduce((s, f) => s + f.tramos[k], 0);
+  const sumaPeriodo = (k: string) => visibles.reduce((s, f) => s + (f.periodos[k] ?? 0), 0);
   const total = visibles.reduce((s, f) => s + f.total, 0);
-  const totalSaldoAFavor = visibles.reduce((s, f) => s + f.saldoAFavor, 0);
 
   function exportar() {
-    const fmt = (n: number) => n.toFixed(2).replace(".", ",");
-    const escapar = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-    const enc = ["Torre", "Apartamento", "Propietario", ...COLUMNAS.map((c) => c.texto), "Total", "Saldo a favor", "Convenio"];
-    const lineas = visibles.map((f) => {
+    const columnasDetalle: ColumnaExcel[] =
+      vista === "mes"
+        ? columnasPeriodo.map((c) => ({ encabezado: c.texto, tipo: "numero", sumar: true, anchoMin: 13 }))
+        : COLUMNAS_DIAS.map((c) => ({ encabezado: c.excel, tipo: "numero", sumar: true, anchoMin: 12 }));
+
+    const columnas: ColumnaExcel[] = [
+      { encabezado: "Torre", tipo: "texto", anchoMin: 11 },
+      { encabezado: "Apartamento", tipo: "texto", anchoMin: 13 },
+      { encabezado: "Propietario", tipo: "texto", anchoMin: 22 },
+      ...columnasDetalle,
+      { encabezado: "Total deuda", tipo: "numero", sumar: true, anchoMin: 13 },
+      { encabezado: "Por aprobar", tipo: "numero", sumar: true, anchoMin: 13 },
+      { encabezado: "Saldo a favor", tipo: "numero", sumar: true, anchoMin: 13 },
+      { encabezado: "Último pago (fecha)", tipo: "texto", anchoMin: 18 },
+      { encabezado: "Último pago ($)", tipo: "numero", sumar: false, anchoMin: 15 },
+      { encabezado: "Convenio", tipo: "texto", anchoMin: 12 },
+    ];
+
+    const filasExcel = visibles.map((f) => {
       const apto = f.torre && f.etiqueta.startsWith(`${f.torre} · `) ? f.etiqueta.slice(f.torre.length + 3) : f.etiqueta;
+      const detalle =
+        vista === "mes"
+          ? columnasPeriodo.map((c) => f.periodos[c.clave] ?? 0)
+          : COLUMNAS_DIAS.map((c) => f.tramos[c.clave]);
       return [
         f.torre,
         apto,
         f.propietario,
-        ...COLUMNAS.map((c) => fmt(f.tramos[c.clave])),
-        fmt(f.total),
-        fmt(f.saldoAFavor),
+        ...detalle,
+        f.total,
+        f.porAprobar,
+        f.saldoAFavor,
+        f.ultimoPago ? fechaCortaLatina(f.ultimoPago.fecha) : "",
+        f.ultimoPago ? f.ultimoPago.monto : null,
         f.convenio ? (f.convenio.alDia ? "Al día" : "Atrasado") : "",
-      ]
-        .map(escapar)
-        .join(";");
+      ];
     });
-    const filaTotal = [
-      "TOTAL",
-      `${visibles.length} unidad${visibles.length !== 1 ? "es" : ""}`,
-      "",
-      ...COLUMNAS.map((c) => fmt(suma(c.clave))),
-      fmt(total),
-      fmt(totalSaldoAFavor),
-      "",
-    ]
-      .map(escapar)
-      .join(";");
-    const csv = `\uFEFF${[enc.join(";"), ...lineas, filaTotal].join("\r\n")}\r\n`;
+
+    const bytes = generarXlsx({
+      hoja: vista === "mes" ? "Cuentas por mes" : "Cuentas por días",
+      columnas,
+      filas: filasExcel,
+      filaTotal: {
+        etiquetas: {
+          0: "TOTAL",
+          1: `${visibles.length} unidad${visibles.length !== 1 ? "es" : ""}`,
+        },
+      },
+    });
+
+    const sufijoVista = vista === "mes" ? "por-mes" : "por-dias";
     const sufijoTorre = torre ? `-${torre.toLowerCase().replace(/\s+/g, "-")}` : "";
     const sufijoSaldo = soloDeuda ? "" : "-todas";
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `cuentas-por-cobrar${sufijoTorre}${sufijoSaldo}-${fecha}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    descargarXlsx(`cuentas-por-cobrar-${sufijoVista}${sufijoTorre}${sufijoSaldo}-${fecha}.xlsx`, bytes);
   }
 
   return (
     <section className="space-y-3">
       <div className="sticky top-0 z-20 -mx-2 flex flex-wrap items-center gap-2 bg-background/95 px-2 py-2 backdrop-blur" data-print-hide>
+        <div className="flex rounded-full border border-border p-0.5 text-[13px]" role="group" aria-label="Vista">
+          <button
+            type="button"
+            onClick={() => setVista("mes")}
+            aria-pressed={vista === "mes"}
+            className={`rounded-full px-3 py-1 font-medium ${vista === "mes" ? "bg-marine-deep text-frost" : "text-marine-deep"}`}
+          >
+            Por mes
+          </button>
+          <button
+            type="button"
+            onClick={() => setVista("dias")}
+            aria-pressed={vista === "dias"}
+            className={`rounded-full px-3 py-1 font-medium ${vista === "dias" ? "bg-marine-deep text-frost" : "text-marine-deep"}`}
+          >
+            Por días
+          </button>
+        </div>
         <input
           value={busca}
           onChange={(e) => {
@@ -142,12 +192,18 @@ export function TablaAntiguedad({ filas, fecha }: { filas: Fila[]; fecha: string
             <thead className={tabla.thead}>
               <tr>
                 <th className={tabla.th}>Unidad</th>
-                {COLUMNAS.map((c) => (
-                  <th key={c.clave} className={tabla.thNum}>
-                    {c.texto}
-                  </th>
-                ))}
-                <th className={tabla.thNum}>Total</th>
+                {vista === "mes"
+                  ? columnasPeriodo.map((c) => (
+                      <th key={c.clave} className={`${tabla.thNum} whitespace-nowrap`}>
+                        {c.texto}
+                      </th>
+                    ))
+                  : COLUMNAS_DIAS.map((c) => (
+                      <th key={c.clave} className={`${tabla.thNum} whitespace-nowrap`}>
+                        {c.texto}
+                      </th>
+                    ))}
+                <th className={`${tabla.thNum} whitespace-nowrap`}>Total</th>
               </tr>
             </thead>
             <tbody>
@@ -160,6 +216,14 @@ export function TablaAntiguedad({ filas, fecha }: { filas: Fila[]; fecha: string
                     <span className="block max-w-[16rem] truncate text-[12px] text-mute">{f.propietario || "Sin propietario"}</span>
                     <span className="mt-1 flex flex-wrap gap-1">
                       {f.verificacion && <EtiquetaVerificacion detalle={f.verificacion} />}
+                      {f.porAprobar > 0 && (
+                        <span
+                          title={`${f.porAprobarCantidad} comprobante${f.porAprobarCantidad !== 1 ? "s" : ""} pendiente${f.porAprobarCantidad !== 1 ? "s" : ""} de aprobación`}
+                          className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-medium text-amber-800"
+                        >
+                          Por aprobar {usd(f.porAprobar)}
+                        </span>
+                      )}
                       {f.convenio && (
                         <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${f.convenio.alDia ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>
                           {f.convenio.alDia ? "Convenio al día" : `Convenio atrasado ${usd(f.convenio.atraso)}`}
@@ -167,13 +231,33 @@ export function TablaAntiguedad({ filas, fecha }: { filas: Fila[]; fecha: string
                       )}
                       {f.saldoAFavor > 0 && <span className="rounded-full bg-cyan/10 px-2 py-0.5 text-[10.5px] font-medium text-cyan-ink">A favor {usd(f.saldoAFavor)}</span>}
                     </span>
+                    {f.ultimoPago && (
+                      <span className="mt-0.5 block text-[11px] text-mute">
+                        Últ. pago {fechaCortaLatina(f.ultimoPago.fecha)} · {usd(f.ultimoPago.monto)}
+                      </span>
+                    )}
                   </td>
-                  {COLUMNAS.map((c, i) => (
-                    <td key={c.clave} className={`${tabla.tdNum} ${i >= 3 && f.tramos[c.clave] > 0 ? "text-destructive" : ""}`}>
-                      {monto(f.tramos[c.clave])}
-                    </td>
-                  ))}
-                  <td className={`${tabla.tdNum} font-semibold text-marine-deep`}>{monto(f.total)}</td>
+                  {vista === "mes"
+                    ? columnasPeriodo.map((c) => {
+                        const val = f.periodos[c.clave] ?? 0;
+                        return (
+                          <td
+                            key={c.clave}
+                            className={`${tabla.tdNum} whitespace-nowrap ${c.vencida && val > 0 ? "text-destructive" : ""}`}
+                          >
+                            {monto(val)}
+                          </td>
+                        );
+                      })
+                    : COLUMNAS_DIAS.map((c, i) => (
+                        <td
+                          key={c.clave}
+                          className={`${tabla.tdNum} whitespace-nowrap ${i >= 3 && f.tramos[c.clave] > 0 ? "text-destructive" : ""}`}
+                        >
+                          {monto(f.tramos[c.clave])}
+                        </td>
+                      ))}
+                  <td className={`${tabla.tdNum} whitespace-nowrap font-semibold text-marine-deep`}>{monto(f.total)}</td>
                 </tr>
               ))}
             </tbody>
@@ -182,12 +266,18 @@ export function TablaAntiguedad({ filas, fecha }: { filas: Fila[]; fecha: string
                 <td className="px-3 py-2.5">
                   {visibles.length} unidad{visibles.length !== 1 ? "es" : ""}
                 </td>
-                {COLUMNAS.map((c) => (
-                  <td key={c.clave} className="px-3 py-2.5 text-right tabular-nums">
-                    {usd(suma(c.clave))}
-                  </td>
-                ))}
-                <td className="px-3 py-2.5 text-right tabular-nums">{usd(total)}</td>
+                {vista === "mes"
+                  ? columnasPeriodo.map((c) => (
+                      <td key={c.clave} className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
+                        {usd(sumaPeriodo(c.clave))}
+                      </td>
+                    ))
+                  : COLUMNAS_DIAS.map((c) => (
+                      <td key={c.clave} className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
+                        {usd(sumaTramo(c.clave))}
+                      </td>
+                    ))}
+                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{usd(total)}</td>
               </tr>
             </tfoot>
           </table>
