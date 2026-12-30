@@ -3,7 +3,7 @@ import { consultasDelConserje, type ConserjeContexto } from "./consultas";
 import { PALABRAS_SERVICIO, NOMBRE_CATEGORIA, enlaceWhatsApp, type CategoriaServicio } from "@/lib/servicios";
 import type { Turno } from "./conserje";
 import { sugerirAveria, type PropuestaAveria } from "./averia";
-import { detectarConsultaAreaEnTexto } from "@/lib/reservas/politicas";
+import { detectarConsultaAreaEnTexto, sujetoDeudaUnidades } from "@/lib/reservas/politicas";
 
 /**
  * Modo demo del conserje: responde SIN la API de Gemini.
@@ -474,10 +474,11 @@ async function responderIntencion(
 }
 
 /** Con tacto: el vecino preguntó por una reserva, no por su deuda. */
-function avisoDeuda(d: { cuotas: number; monto: number }): string {
+function avisoDeuda(d: { cuotas: number; monto: number; unidades?: string[] }): string {
+  const { sujeto, verbo } = sujetoDeudaUnidades(d.unidades);
   const cuotas = d.cuotas === 1 ? "una cuota vencida" : `${d.cuotas} cuotas vencidas`;
   return (
-    `Un detalle antes de reservar: tu apartamento tiene ${cuotas} por ${usd(d.monto)}, y las reservas se habilitan con el condominio al día. ` +
+    `Un detalle antes de reservar: ${sujeto} ${verbo} ${cuotas} por ${usd(d.monto)}, y las reservas se habilitan con el condominio al día. ` +
     "Si ya pagaste, repórtalo en Pagos y mientras la administración lo revisa puedes reservar."
   );
 }

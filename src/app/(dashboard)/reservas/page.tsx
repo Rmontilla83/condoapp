@@ -3,6 +3,7 @@ import { getCurrentProfile } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
 import { ReserveDialog } from "./reserve-dialog";
 import { deudaQueImpideReservar } from "@/lib/reservas/deuda";
+import { sujetoDeudaUnidades } from "@/lib/reservas/politicas";
 import { usd } from "@/lib/format";
 import { CancelButton } from "./cancel-button";
 import {
@@ -140,17 +141,21 @@ export default async function ReservasPage() {
         )}
       </div>
 
-      {deuda !== null && (
-        <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[14px] leading-relaxed text-amber-900">
-          Para reservar necesitas estar solvente con el condominio (tienes{" "}
-          <strong>{deuda.cuotas === 1 ? "1 cuota vencida" : `${deuda.cuotas} cuotas vencidas`}</strong> por{" "}
-          <strong>{usd(deuda.monto)}</strong>). Si ya pagaste, repórtalo en{" "}
-          <Link href="/pagos" className="font-medium underline">
-            Pagos
-          </Link>{" "}
-          y las reservas se habilitan de inmediato.
-        </p>
-      )}
+      {deuda !== null && (() => {
+        const { sujeto, verbo } = sujetoDeudaUnidades(deuda.unidades);
+        return (
+          <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[14px] leading-relaxed text-amber-900">
+            Para reservar necesitas estar solvente con el condominio (
+            <strong>{sujeto}</strong> {verbo}{" "}
+            <strong>{deuda.cuotas === 1 ? "1 cuota vencida" : `${deuda.cuotas} cuotas vencidas`}</strong> por{" "}
+            <strong>{usd(deuda.monto)}</strong>). Si ya pagaste, repórtalo en{" "}
+            <Link href="/pagos" className="font-medium underline">
+              Pagos
+            </Link>{" "}
+            y las reservas se habilitan de inmediato.
+          </p>
+        );
+      })()}
 
       {/* Sin áreas cargadas, esta pantalla era un título y nada debajo, con un
           botón que abría un formulario sin opciones. Un vacío que no explica

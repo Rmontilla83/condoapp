@@ -4,11 +4,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { todayInTimeZone, DEFAULT_TIME_ZONE } from "@/lib/utils";
 import { getEffectiveRole } from "@/lib/queries";
 import { usd } from "@/lib/format";
+import { sujetoDeudaUnidades } from "@/lib/reservas/politicas";
 import type { Profile } from "@/types/database";
 
 export interface DeudaReserva {
   cuotas: number;
   monto: number;
+  unidades: string[];
 }
 
 /**
@@ -33,13 +35,24 @@ export async function deudaQueImpideReservar(
   const [{ data: miembros }, { data: org }] = await Promise.all([
     db
       .from("unit_members")
-      .select("unit_id, units!inner(organization_id)")
+      .select("unit_id, units!inner(organization_id, block, unit_number)")
       .eq("profile_id", profile.id)
       .eq("active", true)
       .eq("units.organization_id", profile.organization_id),
     db.from("organizations").select("timezone").eq("id", profile.organization_id).maybeSingle(),
   ]);
-  const unidades = (miembros ?? []).map((m) => m.unit_id as string);
+  const etiquetaPorUnidad = new Map<string, string>();
+  for (const m of miembros ?? []) {
+    const id = m.unit_id as string;
+    const u = (Array.isArray(m.units) ? m.units[0] : m.units) as {
+      block: string | null;
+      unit_number: string;
+    } | null;
+    if (u) {
+      etiquetaPorUnidad.set(id, u.block ? `${u.block} · ${u.unit_number}` : u.unit_number);
+    }
+  }
+  const unidades = [...etiquetaPorUnidad.keys()];
   if (unidades.length === 0) return null;
 
   const hoy = todayInTimeZone((org?.timezone as string) || DEFAULT_TIME_ZONE);
@@ -60,17 +73,26 @@ export async function deudaQueImpideReservar(
   const convenios = await conveniosActivos(db, profile.organization_id, hoy);
   const bloqueantes = vencidas.filter((c) => !convenios.get(c.unit_id as string)?.alDia);
   if (bloqueantes.length === 0) return null;
+  const unidadesBloqueantes = [
+    ...new Set(
+      bloqueantes
+        .map((c) => etiquetaPorUnidad.get(c.unit_id as string))
+        .filter((e): e is string => Boolean(e)),
+    ),
+  ].sort((a, b) => a.localeCompare(b, "es", { numeric: true }));
   return {
     cuotas: bloqueantes.length,
     monto: Math.round(bloqueantes.reduce((s, c) => s + pendienteDe(c), 0) * 100) / 100,
+    unidades: unidadesBloqueantes,
   };
 }
 
 /** El mensaje, en un tono amable: se lee justo cuando el vecino quería reservar. */
 export function mensajeDeudaReserva(d: DeudaReserva): string {
+  const { sujeto, verbo } = sujetoDeudaUnidades(d.unidades);
   const cuotas = d.cuotas === 1 ? "una cuota vencida" : `${d.cuotas} cuotas vencidas`;
   return (
-    `Por ahora no podemos confirmar reservas para tu apartamento: tiene ${cuotas} por ${usd(d.monto)}. ` +
+    `Por ahora no podemos confirmar reservas: ${sujeto} ${verbo} ${cuotas} por ${usd(d.monto)}. ` +
     "Apenas te pongas al día vas a poder reservar sin problema. Si ya pagaste, repórtalo en Pagos: " +
     "mientras la administración lo revisa, las reservas quedan habilitadas."
   );

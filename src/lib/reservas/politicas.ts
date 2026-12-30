@@ -186,3 +186,22 @@ export function detectarConsultaAreaEnTexto(
 
   return null;
 }
+
+/**
+ * Redacta el sujeto gramatical ("Tu apartamento", "Torre B · 5-3",
+ * "Torre B · 3-1 y Torre B · 5-3", "A, B y C") y el verbo correspondiente
+ * para avisos de bloqueo por cuotas vencidas.
+ */
+export function sujetoDeudaUnidades(unidades?: string[]): {
+  sujeto: string;
+  verbo: "tiene" | "tienen";
+} {
+  const limpias = [...new Set((unidades ?? []).map((u) => u.trim()).filter(Boolean))];
+  if (limpias.length === 0) return { sujeto: "Tu apartamento", verbo: "tiene" };
+  if (limpias.length === 1) return { sujeto: limpias[0], verbo: "tiene" };
+  if (limpias.length === 2) return { sujeto: `${limpias[0]} y ${limpias[1]}`, verbo: "tienen" };
+  return {
+    sujeto: `${limpias.slice(0, -1).join(", ")} y ${limpias[limpias.length - 1]}`,
+    verbo: "tienen",
+  };
+}

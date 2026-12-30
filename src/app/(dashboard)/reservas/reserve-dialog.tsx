@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import Link from "next/link";
 import { createReservation } from "./actions";
 import { usd } from "@/lib/format";
+import { sujetoDeudaUnidades } from "@/lib/reservas/politicas";
 
 interface Area {
   id: string;
@@ -57,7 +58,7 @@ export function ReserveDialog({
    */
   manana: string;
   /** Cuotas vencidas que impiden reservar (null = puede reservar). */
-  deuda?: { cuotas: number; monto: number } | null;
+  deuda?: { cuotas: number; monto: number; unidades?: string[] } | null;
   primerNombre?: string;
 }) {
   const router = useRouter();
@@ -239,10 +240,11 @@ function AvisoDeuda({
   primerNombre,
   onClose,
 }: {
-  deuda: { cuotas: number; monto: number };
+  deuda: { cuotas: number; monto: number; unidades?: string[] };
   primerNombre: string;
   onClose: () => void;
 }) {
+  const { sujeto, verbo } = sujetoDeudaUnidades(deuda.unidades);
   const cuotas = deuda.cuotas === 1 ? "una cuota vencida" : `${deuda.cuotas} cuotas vencidas`;
   return (
     <>
@@ -252,8 +254,8 @@ function AvisoDeuda({
       </DialogHeader>
       <div className="space-y-4 pt-2">
         <p className="text-[15px] leading-relaxed text-marine-deep">
-          Tu apartamento tiene <strong>{cuotas}</strong> por <strong>{usd(deuda.monto)}</strong>. Apenas te pongas al
-          día vas a poder reservar sin problema.
+          <strong>{sujeto}</strong> {verbo} <strong>{cuotas}</strong> por <strong>{usd(deuda.monto)}</strong>. Apenas te
+          pongas al día vas a poder reservar sin problema.
         </p>
         <p className="rounded-lg bg-cyan/10 px-3 py-2.5 text-[14px] leading-relaxed text-cyan-ink">
           ¿Ya pagaste? Repórtalo en Pagos: mientras la administración lo revisa, las reservas quedan habilitadas.

@@ -225,9 +225,10 @@ export function consultasDelConserje(ctx: ConserjeContexto) {
    * Cuotas vencidas de sus unidades (sin pago reportado): con ellas no puede
    * reservar. Misma regla que src/lib/reservas/deuda.ts. Decírselo con tacto.
    */
-  async function bloqueoPorDeuda(): Promise<{ cuotas: number; monto: number } | null> {
+  async function bloqueoPorDeuda(): Promise<{ cuotas: number; monto: number; unidades: string[] } | null> {
     const ids = ctx.unidades.map((u) => u.id);
     if (ids.length === 0) return null;
+    const etiquetaPorId = new Map(ctx.unidades.map((u) => [u.id, u.etiqueta]));
     const hoy = todayInTimeZone(ctx.timezone);
     const { data } = await db
       .from("invoices")
@@ -244,7 +245,18 @@ export function consultasDelConserje(ctx: ConserjeContexto) {
     const convenios = await conveniosActivos(db, ctx.orgId, hoy);
     const bloqueantes = vencidas.filter((c) => !convenios.get(c.unit_id as string)?.alDia);
     if (!bloqueantes.length) return null;
-    return { cuotas: bloqueantes.length, monto: r2(bloqueantes.reduce((s, c) => s + pendienteDe(c), 0)) };
+    const unidadesBloqueantes = [
+      ...new Set(
+        bloqueantes
+          .map((c) => etiquetaPorId.get(c.unit_id as string))
+          .filter((e): e is string => Boolean(e)),
+      ),
+    ].sort((a, b) => a.localeCompare(b, "es", { numeric: true }));
+    return {
+      cuotas: bloqueantes.length,
+      monto: r2(bloqueantes.reduce((s, c) => s + pendienteDe(c), 0)),
+      unidades: unidadesBloqueantes,
+    };
   }
 
   async function disponibilidad(area: string, fecha: string) {
