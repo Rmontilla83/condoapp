@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { planillaCsv } from "@/lib/contactos";
 import { enlaceWhatsApp } from "@/lib/servicios";
@@ -52,9 +53,21 @@ export function Contactos({ propietarios, condominio }: { propietarios: Propieta
     nombre: string;
     correo: string;
     telefono: string;
+    confirmarCompartido: boolean;
     error?: string | null;
   } | null>(null);
   const [pending, start] = useTransition();
+
+  const unidadesPorPerfil = useMemo(() => {
+    const mapa = new Map<string, { unitId: string; etiqueta: string }[]>();
+    for (const p of propietarios) {
+      const etiqueta = p.torre ? `${p.torre} · ${p.unidad}` : p.unidad;
+      const lista = mapa.get(p.profileId) ?? [];
+      if (!lista.some((u) => u.unitId === p.unitId)) lista.push({ unitId: p.unitId, etiqueta });
+      mapa.set(p.profileId, lista);
+    }
+    return mapa;
+  }, [propietarios]);
 
   const conteo = useMemo(() => {
     const c = { todos: propietarios.length, sin_correo: 0, sin_invitar: 0, invitados: 0, entraron: 0 };
@@ -79,6 +92,7 @@ export function Contactos({ propietarios, condominio }: { propietarios: Propieta
         nombre: editando.nombre,
         correo: editando.correo,
         telefono: editando.telefono,
+        confirmarCompartido: editando.confirmarCompartido,
       });
       if ("error" in r) {
         setEditando((prev) => (prev ? { ...prev, error: r.error } : null));
@@ -324,17 +338,23 @@ export function Contactos({ propietarios, condominio }: { propietarios: Propieta
             const wa = enlaceWhatsApp(p.telefono);
             const rowKey = `${p.unitId}-${p.profileId}`;
             const enEdicion = editando?.key === rowKey;
+            const etiquetaActual = p.torre ? `${p.torre} · ${p.unidad}` : p.unidad;
+            const otras = (unidadesPorPerfil.get(p.profileId) ?? []).filter((u) => u.unitId !== p.unitId);
             return (
               <li key={rowKey} className="px-4 py-3">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <div className="min-w-0 flex-1">
                     <p className="text-[14px] font-medium text-marine-deep">
-                      {p.torre ? `${p.torre} · ` : ""}
-                      {p.unidad} <span className="font-normal text-mute">· {p.nombre || "Sin nombre"}</span>
+                      {etiquetaActual} <span className="font-normal text-mute">· {p.nombre || "Sin nombre"}</span>
                     </p>
                     <p className="truncate text-[12px] text-mute">
                       {p.correo || "Sin correo"} · {p.telefono ?? "Sin teléfono"}
                     </p>
+                    {otras.length > 0 && (
+                      <p className="text-[11.5px] text-amber-800">
+                        Cuenta compartida con {otras.map((u) => u.etiqueta).join(", ")}
+                      </p>
+                    )}
                   </div>
                   <span className={`rounded-full px-2.5 py-0.5 text-[12px] ${ETIQUETA_ESTADO[estado].clase}`}>
                     {ETIQUETA_ESTADO[estado].texto}
@@ -356,6 +376,7 @@ export function Contactos({ propietarios, condominio }: { propietarios: Propieta
                                 nombre: p.nombre,
                                 correo: p.correo,
                                 telefono: p.telefono ?? "",
+                                confirmarCompartido: false,
                                 error: null,
                               },
                         )
@@ -389,6 +410,34 @@ export function Contactos({ propietarios, condominio }: { propietarios: Propieta
 
                 {enEdicion && editando && (
                   <div className="mt-3 rounded-xl border border-border bg-frost/50 p-3 space-y-3">
+                    {otras.length > 0 && (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[12.5px] text-amber-900 space-y-2">
+                        <p className="font-medium">
+                          Esta cuenta también está vinculada a {otras.map((u) => u.etiqueta).join(", ")}.
+                        </p>
+                        <p>
+                          Si cambias el nombre, correo o teléfono aquí, se actualizará en todos esos apartamentos. Si
+                          este apartamento es de otra persona, no lo edites aquí: ve a{" "}
+                          <Link href={`/admin/units/${p.unitId}`} className="font-medium underline">
+                            Unidades → {etiquetaActual}
+                          </Link>{" "}
+                          para desvincularla y asignar al propietario correcto.
+                        </p>
+                        <label className="flex items-start gap-2 pt-0.5 text-[12.5px]">
+                          <input
+                            type="checkbox"
+                            checked={editando.confirmarCompartido}
+                            onChange={(e) =>
+                              setEditando({ ...editando, confirmarCompartido: e.target.checked, error: null })
+                            }
+                            className="mt-0.5 h-4 w-4 shrink-0"
+                          />
+                          <span>
+                            Confirmo que estos cambios aplican a todos los apartamentos vinculados a esta cuenta.
+                          </span>
+                        </label>
+                      </div>
+                    )}
                     <div className="grid gap-2.5 sm:grid-cols-3">
                       <label className="block space-y-1">
                         <span className="text-[11px] font-medium uppercase tracking-wide text-mute">Nombre</span>
@@ -432,7 +481,7 @@ export function Contactos({ propietarios, condominio }: { propietarios: Propieta
                       </button>
                       <button
                         type="button"
-                        disabled={pending}
+                        disabled={pending || (otras.length > 0 && !editando.confirmarCompartido)}
                         onClick={guardarEdicion}
                         className="rounded-lg bg-marine-deep px-3.5 py-1.5 text-[12px] font-medium text-frost disabled:opacity-50"
                       >

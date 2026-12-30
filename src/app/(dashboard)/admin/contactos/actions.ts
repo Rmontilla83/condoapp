@@ -324,6 +324,7 @@ export async function actualizarContacto(params: {
   nombre: string;
   correo: string;
   telefono: string;
+  confirmarCompartido?: boolean;
 }): Promise<{ error: string } | { ok: true }> {
   const profile = await getCurrentProfile();
   const guard = requireAdmin(profile, "cargar");
@@ -346,6 +347,18 @@ export async function actualizarContacto(params: {
 
   const correoLimpio = params.correo.trim().toLowerCase();
   const correoActual = esCorreoProvisional(actual.correo) ? "" : actual.correo.toLowerCase();
+
+  // Pedir confirmación antes de tocar auth.users si el perfil está compartido entre varias unidades.
+  const unidadesDelPerfil = propietarios
+    .filter((p) => p.profileId === actual.profileId)
+    .map((p) => (p.torre ? `${p.torre} · ${p.unidad}` : p.unidad));
+  const cambiaIdentidad = Boolean(patch.full_name) || (Boolean(correoLimpio) && correoLimpio !== correoActual);
+  if (unidadesDelPerfil.length > 1 && cambiaIdentidad && !params.confirmarCompartido) {
+    return {
+      error: `Esta cuenta está vinculada a ${unidadesDelPerfil.length} apartamentos (${unidadesDelPerfil.join(", ")}). Confirma que quieres cambiar el nombre o correo en todos ellos, o desvincula primero el apartamento desde Unidades.`,
+    };
+  }
+
   if (correoLimpio && correoLimpio !== correoActual) {
     if (!correoValido(correoLimpio)) return { error: `Correo inválido: ${correoLimpio}` };
     if (esCorreoProvisional(correoLimpio)) return { error: "Ese correo es de prueba." };
