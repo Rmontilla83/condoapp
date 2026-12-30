@@ -99,6 +99,10 @@ export async function createReservation(formData: FormData) {
   const endDt = new Date(endTime);
   const now = new Date();
 
+  if (startDt.getTime() <= now.getTime()) {
+    return { error: "Esa hora ya pasó. Elige un horario futuro." };
+  }
+
   // Anticipación mínima
   if (area.min_advance_hours && area.min_advance_hours > 0) {
     if (startDt.getTime() - now.getTime() < area.min_advance_hours * 3_600_000) {

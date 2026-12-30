@@ -134,6 +134,7 @@ export default async function ReservasPage() {
         {areas.length > 0 && (
           <ReserveDialog
             areas={areas}
+            hoy={hoy}
             manana={primerDiaReservable}
             deuda={deuda}
             primerNombre={(profile.full_name ?? "").trim().split(/\s+/)[0] ?? ""}

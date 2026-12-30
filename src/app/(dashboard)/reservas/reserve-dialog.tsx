@@ -43,11 +43,14 @@ function policyHints(a: Area): string[] {
 
 export function ReserveDialog({
   areas,
+  hoy,
   manana,
   deuda = null,
   primerNombre = "",
 }: {
   areas: Area[];
+  /** Día de hoy, `YYYY-MM-DD`, calculado en la zona del condominio. */
+  hoy: string;
   /**
    * Primer día reservable, `YYYY-MM-DD`, calculado en la zona del condominio.
    *
@@ -71,6 +74,7 @@ export function ReserveDialog({
 
   const selectedArea = areas.find((a) => a.id === selectedAreaId);
   const hints = selectedArea ? policyHints(selectedArea) : [];
+  const minFecha = !selectedArea || (selectedArea.min_advance_hours ?? 0) < 24 ? hoy : manana;
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -185,7 +189,7 @@ export function ReserveDialog({
               )}
               <div className="space-y-2">
                 <Label htmlFor="date">Fecha</Label>
-                <Input id="date" name="date" type="date" min={manana} required />
+                <Input id="date" name="date" type="date" min={minFecha} required />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-2">
